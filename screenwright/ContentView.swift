@@ -1,24 +1,9 @@
-//
-//  ContentView.swift
-//  screenwright
-//
-//  Created by Tommy Kwan on 26/3/2026.
-//
-
+// ContentView is no longer used — LauncherView is the root.
+// Kept to avoid Xcode build errors if referenced elsewhere.
 import SwiftUI
 
 struct ContentView: View {
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
-        }
-        .padding()
+        LauncherView()
     }
-}
-
-#Preview {
-    ContentView()
 }

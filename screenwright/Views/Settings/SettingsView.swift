@@ -1,0 +1,252 @@
+import SwiftUI
+import AppKit
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettingsTab()
+                .tabItem { Label("General", systemImage: "gearshape") }
+            ImageSettingsTab()
+                .tabItem { Label("Image", systemImage: "photo") }
+            VideoSettingsTab()
+                .tabItem { Label("Video", systemImage: "film") }
+        }
+        .frame(width: 450, height: 340)
+    }
+}
+
+// MARK: - General Tab
+
+private struct GeneralSettingsTab: View {
+    @AppStorage("globalShortcutKeyCode") private var shortcutKeyCode = 0
+    @AppStorage("globalShortcutModifiers") private var shortcutModifiers = 0
+    @AppStorage("appTheme") private var appTheme = "system"
+    @AppStorage("displayModeDock") private var showInDock = true
+    @AppStorage("displayModeMenu") private var showInMenu = true
+    @State private var isRecordingShortcut = false
+
+    private var activeCount: Int {
+        [showInDock, showInMenu].filter(\.self).count
+    }
+
+    var body: some View {
+        Form {
+            Section("Appearance") {
+                Picker("Theme", selection: $appTheme) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Section("Display Mode") {
+                Toggle("Dock", isOn: $showInDock)
+                    .disabled(activeCount <= 1 && showInDock)
+                Toggle("Menu Bar", isOn: $showInMenu)
+                    .disabled(activeCount <= 1 && showInMenu)
+                Text("At least one display mode must be active.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Global Shortcut") {
+                HStack {
+                    Text("Activate Screenwright")
+                    Spacer()
+                    ShortcutRecorderButton(
+                        keyCode: $shortcutKeyCode,
+                        modifiers: $shortcutModifiers,
+                        isRecording: $isRecordingShortcut
+                    )
+                }
+                Text("Default: ⌘⇧S")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Image Tab
+
+private struct ImageSettingsTab: View {
+    @AppStorage("defaultExportFormat") private var defaultFormat = "jpeg"
+    @AppStorage("jpegQuality") private var jpegQuality = 0.85
+
+    var body: some View {
+        Form {
+            Section("Export Defaults") {
+                Picker("Default Format", selection: $defaultFormat) {
+                    Text("JPEG").tag("jpeg")
+                    Text("PNG").tag("png")
+                }
+                .pickerStyle(.segmented)
+
+                if defaultFormat == "jpeg" {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("JPEG Quality — \(Int(jpegQuality * 100))%")
+                        Slider(value: $jpegQuality, in: 0.1...1.0, step: 0.05)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Circle().fill(Color.green).frame(width: 8, height: 8)
+                    Text("mozjpeg encoder").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Video Tab
+
+private struct VideoSettingsTab: View {
+    @AppStorage("videoDefaultFormat") private var videoFormat = "mp4"
+    @AppStorage("videoDefaultQuality") private var videoQuality = "medium"
+    @AppStorage("videoDefaultFPS") private var videoFPS = 30
+    @AppStorage("videoDefaultCodec") private var videoCodec = "h264"
+    @AppStorage("videoShowCursor") private var showCursor = true
+
+    var body: some View {
+        Form {
+            Section("Recording") {
+                Picker("Frame Rate", selection: $videoFPS) {
+                    Text("30 fps").tag(30)
+                    Text("60 fps").tag(60)
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Codec", selection: $videoCodec) {
+                    Text("HEVC (H.265)").tag("hevc")
+                    Text("H.264").tag("h264")
+                }
+                .pickerStyle(.segmented)
+
+                Toggle("Show Cursor in Recording", isOn: $showCursor)
+            }
+
+            Section("Export Defaults") {
+                Picker("Default Format", selection: $videoFormat) {
+                    Text("MP4").tag("mp4")
+                    Text("MOV").tag("mov")
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Default Quality", selection: $videoQuality) {
+                    Text("Low").tag("low")
+                    Text("Medium").tag("medium")
+                    Text("High").tag("high")
+                    Text("Max").tag("max")
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Shortcut Recorder
+
+private struct ShortcutRecorderButton: View {
+    @Binding var keyCode: Int
+    @Binding var modifiers: Int
+    @Binding var isRecording: Bool
+
+    var body: some View {
+        Button {
+            isRecording.toggle()
+        } label: {
+            if isRecording {
+                Text("Press shortcut…")
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            } else {
+                Text(shortcutDisplayString)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
+        }
+        .buttonStyle(.plain)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(.controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isRecording ? Color.accentColor : Color(.separatorColor)))
+        .background {
+            if isRecording {
+                ShortcutCaptureView(keyCode: $keyCode, modifiers: $modifiers, isRecording: $isRecording)
+                    .frame(width: 0, height: 0)
+            }
+        }
+    }
+
+    private var shortcutDisplayString: String {
+        guard keyCode > 0 || modifiers > 0 else { return "⌘⇧S" }
+        let mods = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
+        var parts: [String] = []
+        if mods.contains(.control) { parts.append("⌃") }
+        if mods.contains(.option) { parts.append("⌥") }
+        if mods.contains(.shift) { parts.append("⇧") }
+        if mods.contains(.command) { parts.append("⌘") }
+        parts.append(keyName(UInt16(keyCode)))
+        return parts.joined()
+    }
+
+    private func keyName(_ code: UInt16) -> String {
+        let names: [UInt16: String] = [
+            0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
+            8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R",
+            16: "Y", 17: "T", 31: "O", 32: "U", 34: "I", 35: "P", 37: "L",
+            38: "J", 40: "K", 45: "N", 46: "M",
+            18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 24: "=",
+            25: "9", 26: "7", 27: "-", 28: "8", 29: "0",
+            49: "Space", 36: "Return", 48: "Tab", 51: "Delete",
+            53: "Esc", 122: "F1", 120: "F2", 99: "F3", 118: "F4",
+            96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9",
+            109: "F10", 103: "F11", 111: "F12",
+        ]
+        return names[code] ?? "Key\(code)"
+    }
+}
+
+// MARK: - NSView-based key capture
+
+private struct ShortcutCaptureView: NSViewRepresentable {
+    @Binding var keyCode: Int
+    @Binding var modifiers: Int
+    @Binding var isRecording: Bool
+
+    func makeNSView(context: Context) -> ShortcutCaptureNSView {
+        let view = ShortcutCaptureNSView()
+        view.onCapture = { code, mods in
+            keyCode = Int(code)
+            modifiers = Int(mods.rawValue)
+            isRecording = false
+        }
+        view.onCancel = { isRecording = false }
+        DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        return view
+    }
+
+    func updateNSView(_ nsView: ShortcutCaptureNSView, context: Context) {
+        if isRecording {
+            DispatchQueue.main.async { nsView.window?.makeFirstResponder(nsView) }
+        }
+    }
+}
+
+final class ShortcutCaptureNSView: NSView {
+    var onCapture: ((UInt16, NSEvent.ModifierFlags) -> Void)?
+    var onCancel: (() -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { // Escape cancels
+            onCancel?()
+            return
+        }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Require at least one modifier key
+        guard !mods.intersection([.command, .control, .option, .shift]).isEmpty else { return }
+        onCapture?(event.keyCode, mods)
+    }
+}

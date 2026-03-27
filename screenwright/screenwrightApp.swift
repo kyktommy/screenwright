@@ -1,17 +1,270 @@
-//
-//  screenwrightApp.swift
-//  screenwright
-//
-//  Created by Tommy Kwan on 26/3/2026.
-//
-
 import SwiftUI
+import AVFoundation
 
 @main
 struct screenwrightApp: App {
+    @State private var appState = AppState()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        WindowGroup(id: "launcher") {
+            LauncherView()
+                .environment(appState)
+                .onOpenURL { url in
+                    openFile(url)
+                }
+                .onAppear {
+                    appDelegate.appState = appState
+                    appDelegate.setupMenuBar(appState: appState)
+                }
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 520, height: 360)
+        .windowStyle(.hiddenTitleBar)
+
+        WindowGroup(id: "annotation", for: UUID.self) { $projectID in
+            if let id = projectID, let project = appState.screenshotProject(id: id) {
+                AnnotationCanvasView(project: project)
+                    .environment(appState)
+            }
+        }
+        .defaultSize(width: 960, height: 680)
+
+        WindowGroup(id: "windowPicker", for: CaptureType.self) { $captureType in
+            if let type = captureType {
+                WindowPickerView(captureType: type)
+                    .environment(appState)
+            }
+        }
+        .defaultSize(width: 640, height: 480)
+        .windowResizability(.contentMinSize)
+
+        WindowGroup(id: "videoEditor", for: UUID.self) { $projectID in
+            if let id = projectID, let project = appState.videoProject(id: id) {
+                VideoEditorView(project: project)
+                    .environment(appState)
+            }
+        }
+        .defaultSize(width: 1080, height: 760)
+        .windowResizability(.contentMinSize)
+
+        Settings {
+            SettingsView()
         }
     }
+
+    private func openFile(_ url: URL) {
+        let ext = url.pathExtension.lowercased()
+
+        if FileExtensions.image.contains(ext) {
+            guard let nsImage = NSImage(contentsOf: url),
+                  let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            else { return }
+            let project = ScreenshotProject(image: cgImage)
+            appState.addScreenshotProject(project)
+            DispatchQueue.main.async {
+                NSApp.activate(ignoringOtherApps: true)
+                if let window = NSApp.windows.first(where: { $0.title.contains(project.suggestedFilename) }) {
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+            NotificationCenter.default.post(name: .openAnnotation, object: project.id)
+        } else if FileExtensions.video.contains(ext) {
+            Task {
+                let asset = AVURLAsset(url: url)
+                if let dur = try? await asset.load(.duration) {
+                    let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
+                    appState.addVideoProject(project)
+                    NotificationCenter.default.post(name: .openVideoEditor, object: project.id)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - App Delegate
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var appState: AppState?
+    private var menuBarController: MenuBarController?
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .openFileFromDock, object: url)
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        CGRequestScreenCaptureAccess()
+        registerGlobalShortcut()
+        applyDisplayMode()
+        applyTheme()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChanged),
+            name: UserDefaults.didChangeNotification, object: nil
+        )
+    }
+
+    func setupMenuBar(appState: AppState) {
+        guard menuBarController == nil else { return }
+        menuBarController = MenuBarController(appState: appState)
+        applyDisplayMode()
+    }
+
+    // MARK: - Display mode
+
+    func applyDisplayMode() {
+        let defaults = UserDefaults.standard
+        let showInDock = defaults.object(forKey: "displayModeDock") as? Bool ?? true
+        let showInMenu = defaults.object(forKey: "displayModeMenu") as? Bool ?? true
+
+        // Activation policy: .regular shows dock icon, .accessory hides it
+        let policy: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+            if policy == .accessory {
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+
+        // Menu bar visibility
+        menuBarController?.setVisible(showInMenu)
+    }
+
+    // MARK: - Theme
+
+    func applyTheme() {
+        let theme = UserDefaults.standard.string(forKey: "appTheme") ?? "system"
+        switch theme {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark":  NSApp.appearance = NSAppearance(named: .darkAqua)
+        default:      NSApp.appearance = nil
+        }
+    }
+
+    // MARK: - Settings observer
+
+    @objc private func settingsChanged() {
+        registerGlobalShortcut()
+        applyDisplayMode()
+        applyTheme()
+    }
+
+    private func registerGlobalShortcut() {
+        if let gm = globalMonitor { NSEvent.removeMonitor(gm); globalMonitor = nil }
+        if let lm = localMonitor { NSEvent.removeMonitor(lm); localMonitor = nil }
+
+        let keyCode = UInt16(UserDefaults.standard.integer(forKey: "globalShortcutKeyCode"))
+        let modRaw = UserDefaults.standard.integer(forKey: "globalShortcutModifiers")
+
+        // Default: Cmd+Shift+S (keyCode 1) if not configured
+        let targetKey = keyCode > 0 ? keyCode : 1
+        let targetMods: NSEvent.ModifierFlags = modRaw > 0
+            ? NSEvent.ModifierFlags(rawValue: UInt(modRaw)).intersection(.deviceIndependentFlagsMask)
+            : [.command, .shift]
+
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == targetKey && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == targetMods {
+                self?.activateLauncher()
+            }
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == targetKey && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == targetMods {
+                self?.activateLauncher()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func activateLauncher() {
+        NSApp.activate(ignoringOtherApps: true)
+        // If launcher window exists, bring to front; otherwise open it
+        if let launcher = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) {
+            launcher.makeKeyAndOrderFront(nil)
+        } else {
+            NotificationCenter.default.post(name: .showLauncher, object: nil)
+        }
+    }
+}
+
+// MARK: - Menu Bar Controller
+
+final class MenuBarController: NSObject {
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover
+    private var appState: AppState
+
+    init(appState: AppState) {
+        self.appState = appState
+        popover = NSPopover()
+        super.init()
+
+        popover.contentSize = NSSize(width: 520, height: 360)
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(
+            rootView: LauncherView()
+                .environment(appState)
+                .background(.regularMaterial)
+        )
+
+        createStatusItem()
+
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(dismissPopover),
+            name: .dismissMenuBarPopover, object: nil
+        )
+    }
+
+    private func createStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = statusItem?.button {
+            let icon = NSImage(named: "MenuBarIcon") ?? NSImage(systemSymbolName: "rectangle.dashed", accessibilityDescription: "Screenwright")
+            icon?.isTemplate = true
+            button.image = icon
+            button.action = #selector(togglePopover)
+            button.target = self
+        }
+    }
+
+    func setVisible(_ visible: Bool) {
+        if visible && statusItem == nil {
+            createStatusItem()
+        } else if !visible, let item = statusItem {
+            popover.performClose(nil)
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+    }
+
+    @objc private func togglePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else if let button = statusItem?.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    @objc private func dismissPopover() {
+        popover.performClose(nil)
+    }
+}
+
+// MARK: - Notification names
+
+extension Notification.Name {
+    static let openAnnotation = Notification.Name("openAnnotation")
+    static let openVideoEditor = Notification.Name("openVideoEditor")
+    static let openFileFromDock = Notification.Name("openFileFromDock")
+    static let showLauncher = Notification.Name("showLauncher")
+    static let dismissMenuBarPopover = Notification.Name("dismissMenuBarPopover")
 }
