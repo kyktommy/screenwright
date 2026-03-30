@@ -1,10 +1,11 @@
 #!/usr/bin/env swift
 // Generates Screenwright app icon at all required macOS sizes.
-// Design: A viewfinder/screen frame with a red record dot — clean, minimal.
+// Design: "K1" text centered, film strip frame around content, red record dot.
 // Run: swift scripts/generate-app-icon.swift
 
 import AppKit
 import CoreGraphics
+import CoreText
 
 func renderIcon(size: Int) -> NSImage {
     let s = CGFloat(size)
@@ -25,62 +26,73 @@ func renderIcon(size: Int) -> NSImage {
         ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: s), end: CGPoint(x: s, y: 0), options: [])
     }
 
-    // --- Viewfinder bracket corners (screenshot) ---
-    // Four L-shaped corners that suggest a screen selection / viewfinder
+    // --- Viewfinder bracket corners (3 corners, skip top-right) ---
     let accent = CGColor(colorSpace: cs, components: [0.40, 0.65, 1.0, 1.0])!
-    let lw = s * 0.035                // line width
-    let margin = s * 0.20             // distance from icon edge
-    let armLen = s * 0.18             // length of each arm
-    let cr = s * 0.03                 // tiny corner rounding on arms
+    let lw = s * 0.035
+    let margin = s * 0.12
+    let armLen = s * 0.22
 
     ctx.setStrokeColor(accent)
     ctx.setLineWidth(lw)
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
+    ctx.setLineCap(.square)
+    ctx.setLineJoin(.miter)
 
-    // Helper: draw one L-bracket
     func bracket(corner: CGPoint, dx: CGFloat, dy: CGFloat) {
         ctx.move(to: CGPoint(x: corner.x + dx * armLen, y: corner.y))
-        ctx.addLine(to: CGPoint(x: corner.x + dx * cr, y: corner.y))
-        ctx.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * cr))
+        ctx.addLine(to: CGPoint(x: corner.x, y: corner.y))
         ctx.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * armLen))
         ctx.strokePath()
     }
 
-    // Note: CG origin is bottom-left
     let left   = margin
     let right  = s - margin
     let bottom = margin
     let top    = s - margin
 
-    bracket(corner: CGPoint(x: left,  y: top),    dx:  1, dy: -1)  // top-left
-    bracket(corner: CGPoint(x: right, y: top),    dx: -1, dy: -1)  // top-right
-    bracket(corner: CGPoint(x: left,  y: bottom), dx:  1, dy:  1)  // bottom-left
-    bracket(corner: CGPoint(x: right, y: bottom), dx: -1, dy:  1)  // bottom-right
+    // 3 brackets — skip top-right
+    bracket(corner: CGPoint(x: left,  y: top),    dx:  1, dy: -1)
+    bracket(corner: CGPoint(x: left,  y: bottom), dx:  1, dy:  1)
+    bracket(corner: CGPoint(x: right, y: bottom), dx: -1, dy:  1)
 
-    // --- Red record dot (video recording) — center ---
-    let dotR = s * 0.10
-    let cx = s * 0.5
-    let cy = s * 0.5
+    // --- Measure K1 text for positioning ---
+    let fontSize = s * 0.42
+    let font = NSFont.systemFont(ofSize: fontSize, weight: .heavy)
+    let attrs: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: NSColor.white,
+    ]
+    let attrStr = NSAttributedString(string: "K1", attributes: attrs)
+    let textSize = attrStr.size()
+    let textX = (s - textSize.width) / 2 - s * 0.02
+    let textY = (s - textSize.height) / 2 - s * 0.08
 
-    // Subtle glow behind dot
-    let glowR = dotR * 2.2
+    // --- Recording icon (drawn BEFORE text, so text is on top) ---
+    let ringLw = s * 0.025
+    let recR = s * 0.135
+    let ringR = s * 0.195
+    let recX = right - ringR - s * 0.04
+    let recY = (s - textSize.height) / 2 - s * 0.04 + textSize.height - ringR * 0.15 - s * 0.04
+
+    // Outer ring (accent blue)
+    ctx.setStrokeColor(accent)
+    ctx.setLineWidth(ringLw)
+    ctx.strokeEllipse(in: CGRect(x: recX - ringR, y: recY - ringR, width: ringR * 2, height: ringR * 2))
+
+    // Glow
+    let glowR = recR * 2.0
     let glowColor = CGColor(colorSpace: cs, components: [1.0, 0.20, 0.20, 0.25])!
     ctx.setFillColor(glowColor)
-    ctx.fillEllipse(in: CGRect(x: cx - glowR, y: cy - glowR, width: glowR * 2, height: glowR * 2))
+    ctx.fillEllipse(in: CGRect(x: recX - glowR, y: recY - glowR, width: glowR * 2, height: glowR * 2))
 
-    // Solid red dot
+    // Inner red dot
     let red = CGColor(colorSpace: cs, components: [1.0, 0.25, 0.25, 1.0])!
     ctx.setFillColor(red)
-    ctx.fillEllipse(in: CGRect(x: cx - dotR, y: cy - dotR, width: dotR * 2, height: dotR * 2))
+    ctx.fillEllipse(in: CGRect(x: recX - recR, y: recY - recR, width: recR * 2, height: recR * 2))
 
-    // Small white shine highlight on dot
-    let shineR = dotR * 0.30
-    let shineX = cx - dotR * 0.30
-    let shineY = cy + dotR * 0.30
-    let shine = CGColor(colorSpace: cs, components: [1, 1, 1, 0.45])!
-    ctx.setFillColor(shine)
-    ctx.fillEllipse(in: CGRect(x: shineX - shineR, y: shineY - shineR, width: shineR * 2, height: shineR * 2))
+    // --- Draw K1 text (on top of recording icon) ---
+    let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSGraphicsContext.current = nsCtx
+    attrStr.draw(at: NSPoint(x: textX, y: textY))
 
     image.unlockFocus()
     return image
