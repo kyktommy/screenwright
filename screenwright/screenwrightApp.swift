@@ -9,9 +9,10 @@ struct screenwrightApp: App {
     var body: some Scene {
         WindowGroup(id: "launcher") {
             LauncherView()
+                .permissionOverlay()
                 .environment(appState)
                 .onOpenURL { url in
-                    openFile(url)
+                    handleOpenFile(url)
                 }
                 .onAppear {
                     appDelegate.appState = appState
@@ -53,32 +54,8 @@ struct screenwrightApp: App {
         }
     }
 
-    private func openFile(_ url: URL) {
-        let ext = url.pathExtension.lowercased()
-
-        if FileExtensions.image.contains(ext) {
-            guard let nsImage = NSImage(contentsOf: url),
-                  let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
-            else { return }
-            let project = ScreenshotProject(image: cgImage)
-            appState.addScreenshotProject(project)
-            DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
-                if let window = NSApp.windows.first(where: { $0.title.contains(project.suggestedFilename) }) {
-                    window.makeKeyAndOrderFront(nil)
-                }
-            }
-            NotificationCenter.default.post(name: .openAnnotation, object: project.id)
-        } else if FileExtensions.video.contains(ext) {
-            Task {
-                let asset = AVURLAsset(url: url)
-                if let dur = try? await asset.load(.duration) {
-                    let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
-                    appState.addVideoProject(project)
-                    NotificationCenter.default.post(name: .openVideoEditor, object: project.id)
-                }
-            }
-        }
+    private func handleOpenFile(_ url: URL) {
+        openFile(url, appState: appState)
     }
 }
 
@@ -91,10 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var localMonitor: Any?
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        guard let appState else { return }
         for url in urls {
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: .openFileFromDock, object: url)
-            }
+            openFile(url, appState: appState)
         }
     }
 
@@ -103,7 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
         CGRequestScreenCaptureAccess()
+        #endif
         registerGlobalShortcut()
         applyDisplayMode()
         applyTheme()
@@ -212,6 +190,7 @@ final class MenuBarController: NSObject {
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
             rootView: LauncherView()
+                .permissionOverlay()
                 .environment(appState)
                 .background(.regularMaterial)
         )
@@ -259,12 +238,41 @@ final class MenuBarController: NSObject {
     }
 }
 
+// MARK: - File opening
+
+func openFile(_ url: URL, appState: AppState) {
+    let ext = url.pathExtension.lowercased()
+
+    if FileExtensions.image.contains(ext) {
+        guard let nsImage = NSImage(contentsOf: url),
+              let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return }
+        let project = ScreenshotProject(image: cgImage)
+        appState.addScreenshotProject(project)
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            if let window = NSApp.windows.first(where: { $0.title.contains(project.suggestedFilename) }) {
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+        NotificationCenter.default.post(name: .openAnnotation, object: project.id)
+    } else if FileExtensions.video.contains(ext) {
+        Task {
+            let asset = AVURLAsset(url: url)
+            if let dur = try? await asset.load(.duration) {
+                let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
+                appState.addVideoProject(project)
+                NotificationCenter.default.post(name: .openVideoEditor, object: project.id)
+            }
+        }
+    }
+}
+
 // MARK: - Notification names
 
 extension Notification.Name {
     static let openAnnotation = Notification.Name("openAnnotation")
     static let openVideoEditor = Notification.Name("openVideoEditor")
-    static let openFileFromDock = Notification.Name("openFileFromDock")
-    static let showLauncher = Notification.Name("showLauncher")
+static let showLauncher = Notification.Name("showLauncher")
     static let dismissMenuBarPopover = Notification.Name("dismissMenuBarPopover")
 }

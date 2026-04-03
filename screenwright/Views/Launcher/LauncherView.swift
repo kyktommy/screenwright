@@ -75,11 +75,6 @@ struct LauncherView: View {
                 openWindow(id: "videoEditor", value: id)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .openFileFromDock)) { notification in
-            if let url = notification.object as? URL {
-                handleDroppedFile(url)
-            }
-        }
     }
 
     private func handleDroppedFile(_ url: URL) {
@@ -152,11 +147,11 @@ struct LauncherView: View {
 
     private func openAreaSelectionForImage() {
         AreaSelectionWindow.show(
-            onConfirm: { rect in
+            onConfirm: { selection in
                 Task {
                     do {
                         let service = ScreenCaptureService()
-                        let image = try await service.captureArea(rect)
+                        let image = try await service.captureArea(selection.rect, displayID: selection.displayID)
                         let project = ScreenshotProject(image: image)
                         self.appState.addScreenshotProject(project)
                         self.showLauncherWindow()
@@ -195,7 +190,7 @@ struct LauncherView: View {
 
     private func startVideoRecording(source: VideoSource) {
         var state = RecordingState()
-        if case .area(let rect) = source { state.recordingRect = rect }
+        if case .area(let selection) = source { state.recordingRect = selection.rect }
         appState.recordingState = state
 
         hudController.show(
@@ -227,7 +222,7 @@ struct LauncherView: View {
                 switch source {
                 case .fullscreen:          try await recordingService.startFullscreenRecording()
                 case .window(let window):  try await recordingService.startWindowRecording(window)
-                case .area(let rect):      try await recordingService.startAreaRecording(rect: rect)
+                case .area(let selection):  try await recordingService.startAreaRecording(rect: selection.rect, displayID: selection.displayID)
                 }
             } catch {
                 appState.recordingState = nil
@@ -251,11 +246,11 @@ struct LauncherView: View {
 
     private func openAreaSelectionForVideo() {
         AreaSelectionWindow.show(
-            onConfirm: { rect in
+            onConfirm: { selection in
                 // Small delay so the overlay window is fully gone before recording starts
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))
-                    self.startVideoRecording(source: .area(rect))
+                    self.startVideoRecording(source: .area(selection))
                 }
             },
             onCancel: { showLauncherWindow() }
@@ -334,7 +329,7 @@ struct LauncherView: View {
 private enum VideoSource {
     case fullscreen
     case window(SCWindow)
-    case area(CGRect)
+    case area(AreaSelection)
 }
 
 enum LaunchAction {

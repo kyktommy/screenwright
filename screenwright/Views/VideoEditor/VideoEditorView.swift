@@ -146,7 +146,6 @@ struct VideoEditorView: View {
                         onUndo: annotationVM.undo,
                         onRedo: annotationVM.redo,
                         onClear: { showClearConfirm = true },
-                        onExport: { viewModel.showExportDialog = true },
                         onToolChange: { annotationVM.commitText() },
                         showCrop: true,
                         hideBlur: true,
@@ -157,7 +156,18 @@ struct VideoEditorView: View {
                                 isCropEditing = newValue
                             }
                         )
-                    )
+                    ) {
+                        DraggableExportIcon(
+                            label: "VIDEO",
+                            formatTag: "MP4",
+                            iconName: "film",
+                            suggestedName: "\(viewModel.project.suggestedFilename).mp4",
+                            onClick: { viewModel.showExportDialog = true },
+                            fileProvider: {
+                                exportVideoToTempFile(project: viewModel.project)
+                            }
+                        )
+                    }
 
                     Divider()
 
@@ -276,6 +286,14 @@ struct VideoEditorView: View {
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
+                            // Time ruler
+                            HStack(spacing: 0) {
+                                Spacer().frame(width: 80)
+                                TimeRulerView(duration: viewModel.duration)
+                                Spacer().frame(width: 80)
+                            }
+                            .padding(.top, 8)
+
                             // Video timeline row
                             HStack(spacing: 0) {
                                 HStack(spacing: 4) {
@@ -297,14 +315,6 @@ struct VideoEditorView: View {
                                     onSeek: { viewModel.seek(to: $0) }
                                 )
 
-                                Spacer().frame(width: 80)
-                            }
-                            .padding(.top, 8)
-
-                            // Time ruler
-                            HStack(spacing: 0) {
-                                Spacer().frame(width: 80)
-                                TimeRulerView(duration: viewModel.duration)
                                 Spacer().frame(width: 80)
                             }
 
@@ -425,16 +435,11 @@ struct AnnotationTimelineListView: View {
     @State private var draggingID: UUID?
     @State private var dragOffset: CGFloat = 0
     @State private var dragOriginalDisplayIndex: Int = 0
+    @State private var proposedDisplayIndex: Int = 0
 
     /// Display order: reversed so top of list = last in array = frontmost on canvas
     private var displayOrder: [Annotation] {
         annotations.reversed()
-    }
-
-    /// During drag, the proposed display index (where the item would land if dropped now)
-    private var proposedDisplayIndex: Int {
-        let slotDelta = Int(round(dragOffset / rowPitch))
-        return max(0, min(annotations.count - 1, dragOriginalDisplayIndex + slotDelta))
     }
 
     /// Compute vertical shift for a non-dragged row to make room for the dragged item
@@ -469,21 +474,33 @@ struct AnnotationTimelineListView: View {
                         onDelete: { withAnimation { annotations.removeAll { $0.id == annotation.id } } },
                         onReorderDragChanged: { translation in
                             if draggingID == nil {
-                                draggingID = annotation.id
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    draggingID = annotation.id
+                                }
                                 dragOriginalDisplayIndex = displayIndex
+                                proposedDisplayIndex = displayIndex
                                 dragOffset = 0
                             }
                             dragOffset = translation
+                            let slotDelta = Int(round(translation / rowPitch))
+                            let newProposed = max(0, min(annotations.count - 1, dragOriginalDisplayIndex + slotDelta))
+                            if newProposed != proposedDisplayIndex {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    proposedDisplayIndex = newProposed
+                                }
+                            }
                         },
-                        onReorderDragEnded: { commitReorder() }
+                        onReorderDragEnded: {
+                            commitReorder()
+                        }
                     )
                     .frame(height: rowPitch)
                     .offset(y: isDragged ? baseY + dragOffset : baseY + shiftForRow(displayIndex: displayIndex))
-                    .scaleEffect(isDragged ? 1.05 : 1.0)
-                    .shadow(color: .black.opacity(isDragged ? 0.3 : 0), radius: isDragged ? 6 : 0)
-                    .opacity(isDragged ? 0.9 : 1.0)
+                    .scaleEffect(isDragged ? 0.9 : 1.0, anchor: .leading)
+                    .shadow(color: .black.opacity(isDragged ? 0.2 : 0), radius: isDragged ? 6 : 0, y: isDragged ? 2 : 0)
                     .zIndex(isDragged ? 10 : 0)
-                    .animation(isDragged ? nil : .spring(response: 0.3, dampingFraction: 0.7), value: proposedDisplayIndex)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.8), value: draggingID)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.8), value: shiftForRow(displayIndex: displayIndex))
                 }
             }
             .frame(height: CGFloat(annotations.count) * rowPitch, alignment: .topLeading)
@@ -514,6 +531,7 @@ struct AnnotationTimelineListView: View {
         }
         draggingID = nil
         dragOffset = 0
+        proposedDisplayIndex = 0
     }
 }
 
@@ -697,6 +715,32 @@ private struct TransportControlsView: View {
         }
     }
 
+}
+
+/// Exports trimmed/cropped/annotated video to a temp file for drag-and-drop.
+/// Runs synchronously (blocks the drag provider thread) via a semaphore.
+private func exportVideoToTempFile(project: VideoProject) -> URL? {
+    let filename = "\(project.suggestedFilename).mp4"
+    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+    // Remove stale temp file if it exists
+    try? FileManager.default.removeItem(at: tempURL)
+
+    let semaphore = DispatchSemaphore(value: 0)
+    var success = false
+
+    Task.detached {
+        let service = ExportService()
+        do {
+            try await service.exportVideo(project: project, to: tempURL, format: .mp4, quality: .high)
+            success = true
+        } catch {
+            success = false
+        }
+        semaphore.signal()
+    }
+
+    semaphore.wait()
+    return success ? tempURL : nil
 }
 
 private func formatTimecode(_ seconds: Double) -> String {

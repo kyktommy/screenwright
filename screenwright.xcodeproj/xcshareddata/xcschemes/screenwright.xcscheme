@@ -11,7 +11,7 @@
             ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
             <ActionContent
                title = "Grant TCC Permissions"
-               scriptText = "&quot;${PROJECT_DIR}/scripts/grant-tcc-permissions.sh&quot;"
+               scriptText = "&quot;${PROJECT_DIR}/scripts/grant-tcc-permissions.sh&quot;&#10;"
                shellToInvoke = "/bin/bash">
                <EnvironmentBuildable>
                   <BuildableReference

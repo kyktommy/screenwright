@@ -10,6 +10,13 @@ struct AnnotationCanvasView: View {
     @State private var pendingExport: ExportRequest?
     @State private var viewportSize: CGSize = .zero
     @State private var showClearConfirm = false
+    @AppStorage("defaultExportFormat") private var defaultFormatRaw: String = "jpeg"
+    @AppStorage("jpegQuality") private var storedQuality: Double = 0.85
+
+    private var exportFormat: ExportFormat {
+        ExportFormat(rawValue: defaultFormatRaw.uppercased()) ?? .jpeg
+    }
+    private var exportQuality: Double { storedQuality }
 
     init(project: ScreenshotProject) {
         _viewModel = State(initialValue: AnnotationViewModel(project: project))
@@ -26,9 +33,19 @@ struct AnnotationCanvasView: View {
                 onUndo: viewModel.undo,
                 onRedo: viewModel.redo,
                 onClear: { showClearConfirm = true },
-                onExport: { showExportDialog = true },
                 onToolChange: { viewModel.commitText() }
-            )
+            ) {
+                DraggableExportIcon(
+                    label: "IMAGE",
+                    formatTag: exportFormat.rawValue,
+                    iconName: "photo",
+                    suggestedName: "\(viewModel.project.suggestedFilename).\(exportFormat == .png ? "png" : "jpg")",
+                    onClick: { showExportDialog = true },
+                    fileProvider: {
+                        exportImageToTempFile(viewModel: viewModel, format: exportFormat, quality: exportQuality)
+                    }
+                )
+            }
 
             Divider()
 
@@ -186,6 +203,22 @@ struct AnnotationCanvasView: View {
         if let d = data { try? d.write(to: url) }
         NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: "")
     }
+}
+
+/// Writes the annotated image to a temp file for drag-and-drop export.
+private func exportImageToTempFile(viewModel: AnnotationViewModel, format: ExportFormat, quality: Double) -> URL? {
+    guard let bitmap = viewModel.exportToBitmap() else { return nil }
+    let ext = format == .png ? "png" : "jpg"
+    let filename = "\(viewModel.project.suggestedFilename).\(ext)"
+    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+    let data: Data?
+    switch format {
+    case .png:  data = bitmap.representation(using: .png, properties: [:])
+    case .jpeg: data = MozjpegEncoder.encode(bitmap, quality: Int(quality * 100))
+    }
+    guard let d = data else { return nil }
+    try? d.write(to: tempURL)
+    return tempURL
 }
 
 // MARK: - Export request
@@ -352,7 +385,7 @@ struct TextInputOverlay: View {
 
 // MARK: - Toolbar
 
-struct AnnotationToolbarView: View {
+struct AnnotationToolbarView<ExportContent: View>: View {
     @Binding var selectedTool: AnnotationTool
     @Binding var selectedColor: Color
     @Binding var strokeWidth: CGFloat
@@ -361,11 +394,11 @@ struct AnnotationToolbarView: View {
     let onUndo: () -> Void
     let onRedo: () -> Void
     let onClear: () -> Void
-    let onExport: () -> Void
     let onToolChange: () -> Void
     var showCrop: Bool = false
     var hideBlur: Bool = false
     var isCropActive: Binding<Bool>? = nil
+    @ViewBuilder let exportContent: () -> ExportContent
 
     @State private var showColorPopover = false
     @State private var showStrokePopover = false
@@ -459,9 +492,7 @@ struct AnnotationToolbarView: View {
 
             HStack {
                 Spacer()
-                Button("Export", action: onExport)
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut("e", modifiers: .command)
+                exportContent()
             }
             .padding(.trailing, 16)
         }

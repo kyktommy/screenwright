@@ -34,14 +34,15 @@ final class VideoRecordingService: NSObject {
         try await startRecording(filter: filter, size: window.frame.size)
     }
 
-    func startAreaRecording(rect: CGRect) async throws {
+    func startAreaRecording(rect: CGRect, displayID: CGDirectDisplayID) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first else { throw CaptureError.noDisplay }
+        guard let display = content.displays.first(where: { $0.displayID == displayID })
+                ?? content.displays.first else { throw CaptureError.noDisplay }
 
         let filter = Self.filterExcludingApp(display: display, content: content)
 
         // The incoming rect is in SwiftUI local coordinates (top-left origin)
-        // within the AreaSelectionWindow, which fills the main screen.
+        // within the AreaSelectionWindow, which fills the target screen.
         //
         // SCStreamConfiguration.sourceRect is in the display's native-pixel
         // coordinate space with top-left origin.

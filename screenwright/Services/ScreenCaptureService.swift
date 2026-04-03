@@ -52,11 +52,26 @@ actor ScreenCaptureService {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    func captureArea(_ rect: CGRect) async throws -> CGImage {
-        // Capture full screen then crop to the selected rect
-        let fullImage = try await captureFullscreen()
-        let scaleX = CGFloat(fullImage.width) / CGFloat(NSScreen.main?.frame.width ?? CGFloat(fullImage.width))
-        let scaleY = CGFloat(fullImage.height) / CGFloat(NSScreen.main?.frame.height ?? CGFloat(fullImage.height))
+    func captureDisplay(_ displayID: CGDirectDisplayID) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == displayID })
+                ?? content.displays.first else { throw CaptureError.noDisplay }
+
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let config = SCStreamConfiguration()
+        config.width = display.width * 2
+        config.height = display.height * 2
+        config.scalesToFit = false
+
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    func captureArea(_ rect: CGRect, displayID: CGDirectDisplayID) async throws -> CGImage {
+        // Capture the correct display then crop to the selected rect
+        let fullImage = try await captureDisplay(displayID)
+        let screen = NSScreen.screens.first(where: { $0.displayID == displayID }) ?? NSScreen.main
+        let scaleX = CGFloat(fullImage.width) / CGFloat(screen?.frame.width ?? CGFloat(fullImage.width))
+        let scaleY = CGFloat(fullImage.height) / CGFloat(screen?.frame.height ?? CGFloat(fullImage.height))
         // SwiftUI top-left → CGImage top-left (same origin, just scaled)
         let cropRect = CGRect(
             x: rect.minX * scaleX,
