@@ -21,4 +21,8 @@ struct VideoPlayerView: NSViewRepresentable {
             nsView.player = player
         }
     }
+
+    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
+        nsView.player = nil
+    }
 }

@@ -85,6 +85,28 @@ actor ScreenCaptureService {
         return cropped
     }
 
+    // MARK: - Display enumeration
+
+    func fetchDisplays() async throws -> [DisplayInfo] {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        return content.displays.map { display in
+            let screen = NSScreen.screens.first(where: { $0.displayID == display.displayID })
+            let name = screen?.localizedName ?? "Display \(display.displayID)"
+            let isMain = CGDisplayIsMain(display.displayID) != 0
+            return DisplayInfo(id: display.displayID, scDisplay: display, name: name, isMain: isMain, width: display.width, height: display.height)
+        }
+    }
+
+    func captureDisplayThumbnail(_ display: SCDisplay) async throws -> CGImage {
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let config = SCStreamConfiguration()
+        let scale = 320.0 / CGFloat(display.width)
+        config.width = 320
+        config.height = max(1, Int(CGFloat(display.height) * scale))
+        config.scalesToFit = true
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
     // MARK: - Window enumeration
 
     func fetchOpenWindows() async throws -> [WindowInfo] {
@@ -112,6 +134,15 @@ actor ScreenCaptureService {
                               "com.apple.loginwindow", "com.apple.finder"]
         return systemPrefixes.contains(id)
     }
+}
+
+struct DisplayInfo: Identifiable {
+    let id: CGDirectDisplayID
+    let scDisplay: SCDisplay
+    let name: String
+    let isMain: Bool
+    let width: Int
+    let height: Int
 }
 
 // Sendable wrapper for window info (safe to pass across actor boundaries)

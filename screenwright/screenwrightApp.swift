@@ -40,6 +40,15 @@ struct screenwrightApp: App {
         .defaultSize(width: 640, height: 480)
         .windowResizability(.contentMinSize)
 
+        WindowGroup(id: "screenPicker", for: CaptureType.self) { $captureType in
+            if let type = captureType {
+                ScreenPickerView(captureType: type)
+                    .environment(appState)
+            }
+        }
+        .defaultSize(width: 540, height: 400)
+        .windowResizability(.contentMinSize)
+
         WindowGroup(id: "videoEditor", for: UUID.self) { $projectID in
             if let id = projectID, let project = appState.videoProject(id: id) {
                 VideoEditorView(project: project)

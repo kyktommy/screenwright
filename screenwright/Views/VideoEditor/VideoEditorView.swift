@@ -15,15 +15,20 @@ final class VideoEditorViewModel {
     var videoSize: CGSize = .zero
 
     private var timeObserverToken: Any?
+    private var loadTask: Task<Void, Never>?
 
     init(project: VideoProject) {
         self.project = project
         self.player = AVPlayer(url: project.fileURL)
         setupTimeObserver()
-        Task { await loadAsset() }
+        loadTask = Task { [weak self] in
+            await self?.loadAsset()
+        }
     }
 
     deinit {
+        loadTask?.cancel()
+        player.pause()
         if let token = timeObserverToken {
             player.removeTimeObserver(token)
         }
@@ -51,12 +56,14 @@ final class VideoEditorViewModel {
         let asset = AVURLAsset(url: project.fileURL)
         do {
             let dur = try await asset.load(.duration)
+            guard !Task.isCancelled else { return }
             let totalSeconds = CMTimeGetSeconds(dur)
             duration = totalSeconds
             project.trimEnd = totalSeconds
             if let track = try? await asset.loadTracks(withMediaType: .video).first {
                 let size = try? await track.load(.naturalSize)
                 let transform = try? await track.load(.preferredTransform)
+                guard !Task.isCancelled else { return }
                 if let size, let transform {
                     let transformed = size.applying(transform)
                     videoSize = CGSize(width: abs(transformed.width), height: abs(transformed.height))
@@ -78,12 +85,14 @@ final class VideoEditorViewModel {
         let count = 16
         var images: [CGImage] = []
         for i in 0..<count {
+            guard !Task.isCancelled else { generator.cancelAllCGImageGeneration(); return }
             let t = duration * Double(i) / Double(count - 1)
             let time = CMTime(seconds: t, preferredTimescale: 600)
             if let result = try? await generator.image(at: time) {
                 images.append(result.image)
             }
         }
+        guard !Task.isCancelled else { return }
         thumbnails = images
     }
 

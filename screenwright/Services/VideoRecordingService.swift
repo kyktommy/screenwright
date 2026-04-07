@@ -29,6 +29,14 @@ final class VideoRecordingService: NSObject {
         try await startRecording(filter: filter, size: CGSize(width: display.width, height: display.height))
     }
 
+    func startDisplayRecording(displayID: CGDirectDisplayID) async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == displayID })
+                ?? content.displays.first else { throw CaptureError.noDisplay }
+        let filter = Self.filterExcludingApp(display: display, content: content)
+        try await startRecording(filter: filter, size: CGSize(width: display.width, height: display.height))
+    }
+
     func startWindowRecording(_ window: SCWindow) async throws {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         try await startRecording(filter: filter, size: window.frame.size)

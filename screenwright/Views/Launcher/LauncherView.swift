@@ -10,6 +10,7 @@ struct LauncherView: View {
 
     @State private var captureError: String? = nil
     @State private var showError = false
+    @State private var hasMultipleScreens = NSScreen.screens.count > 1
 
     @Environment(\.openSettings) private var openSettings
 
@@ -20,7 +21,9 @@ struct LauncherView: View {
                 highlightedTitle("Screenshot", color: .yellow)
                 segmentedRow([
                     ("rectangle.dashed", "Area", { handleAction(.imageArea) }),
-                    ("rectangle.inset.filled", "Full", { handleAction(.imageFullscreen) }),
+                    hasMultipleScreens
+                        ? ("display.2", "Screens", { handleAction(.imageScreenPicker) })
+                        : ("rectangle.inset.filled", "Full", { handleAction(.imageFullscreen) }),
                     ("macwindow", "Window", { handleAction(.imageWindow) }),
                     ("photo.on.rectangle", "Pick", { handleAction(.imagePick) }),
                 ])
@@ -31,7 +34,9 @@ struct LauncherView: View {
                 highlightedTitle("Video", color: .orange)
                 segmentedRow([
                     ("rectangle.dashed.badge.record", "Area", { handleAction(.videoArea) }),
-                    ("rectangle.inset.filled.badge.record", "Full", { handleAction(.videoFullscreen) }),
+                    hasMultipleScreens
+                        ? ("display.2", "Screens", { handleAction(.videoScreenPicker) })
+                        : ("rectangle.inset.filled.badge.record", "Full", { handleAction(.videoFullscreen) }),
                     ("macwindow.badge.plus", "Window", { handleAction(.videoWindow) }),
                     ("film.stack", "Pick", { handleAction(.videoPick) }),
                 ])
@@ -59,6 +64,10 @@ struct LauncherView: View {
         .onKeyPress(.escape) {
             hideLauncherWindow()
             return .handled
+        }
+        .onAppear { hasMultipleScreens = NSScreen.screens.count > 1 }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            hasMultipleScreens = NSScreen.screens.count > 1
         }
         .alert("Capture Failed", isPresented: $showError) {
             Button("OK") {}
@@ -115,14 +124,16 @@ struct LauncherView: View {
     private func handleAction(_ action: LaunchAction) {
         hideLauncherWindow()
         switch action {
-        case .imageFullscreen:   captureFullscreen()
-        case .imageWindow:       openWindow(id: "windowPicker", value: CaptureType.image)
-        case .imagePick:         pickImageFile()
-        case .imageArea:         openAreaSelectionForImage()
-        case .videoFullscreen:   startVideoRecording(source: .fullscreen)
-        case .videoArea:         openAreaSelectionForVideo()
-        case .videoWindow:       openWindow(id: "windowPicker", value: CaptureType.video)
-        case .videoPick:         pickVideoFile()
+        case .imageFullscreen:     captureFullscreen()
+        case .imageScreenPicker:   openWindow(id: "screenPicker", value: CaptureType.image)
+        case .imageWindow:         openWindow(id: "windowPicker", value: CaptureType.image)
+        case .imagePick:           pickImageFile()
+        case .imageArea:           openAreaSelectionForImage()
+        case .videoFullscreen:     startVideoRecording(source: .fullscreen)
+        case .videoScreenPicker:   openWindow(id: "screenPicker", value: CaptureType.video)
+        case .videoArea:           openAreaSelectionForVideo()
+        case .videoWindow:         openWindow(id: "windowPicker", value: CaptureType.video)
+        case .videoPick:           pickVideoFile()
         }
     }
 
@@ -333,6 +344,6 @@ private enum VideoSource {
 }
 
 enum LaunchAction {
-    case imageArea, imageFullscreen, imageWindow, imagePick
-    case videoArea, videoFullscreen, videoWindow, videoPick
+    case imageArea, imageFullscreen, imageScreenPicker, imageWindow, imagePick
+    case videoArea, videoFullscreen, videoScreenPicker, videoWindow, videoPick
 }
