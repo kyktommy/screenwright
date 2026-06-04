@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applyDisplayMode() {
         let defaults = UserDefaults.standard
-        let showInDock = defaults.object(forKey: "displayModeDock") as? Bool ?? true
+        let showInDock = defaults.object(forKey: "displayModeDock") as? Bool ?? false
         let showInMenu = defaults.object(forKey: "displayModeMenu") as? Bool ?? true
 
         // Activation policy: .regular shows dock icon, .accessory hides it

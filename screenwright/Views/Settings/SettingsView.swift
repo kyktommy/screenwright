@@ -21,7 +21,7 @@ private struct GeneralSettingsTab: View {
     @AppStorage("globalShortcutKeyCode") private var shortcutKeyCode = 0
     @AppStorage("globalShortcutModifiers") private var shortcutModifiers = 0
     @AppStorage("appTheme") private var appTheme = "system"
-    @AppStorage("displayModeDock") private var showInDock = true
+    @AppStorage("displayModeDock") private var showInDock = false
     @AppStorage("displayModeMenu") private var showInMenu = true
     @State private var isRecordingShortcut = false
 

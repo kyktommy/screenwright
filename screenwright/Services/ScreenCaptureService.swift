@@ -22,7 +22,7 @@ actor ScreenCaptureService {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first else { throw CaptureError.noDisplay }
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = Self.filterExcludingApp(display: display, content: content)
         let config = SCStreamConfiguration()
         config.width = display.width * 2
         config.height = display.height * 2
@@ -57,13 +57,23 @@ actor ScreenCaptureService {
         guard let display = content.displays.first(where: { $0.displayID == displayID })
                 ?? content.displays.first else { throw CaptureError.noDisplay }
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = Self.filterExcludingApp(display: display, content: content)
         let config = SCStreamConfiguration()
         config.width = display.width * 2
         config.height = display.height * 2
         config.scalesToFit = false
 
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    /// Create a content filter that excludes the entire app (all windows, including the
+    /// selection scrim overlay and HUD) so they don't get baked into the screenshot.
+    private static func filterExcludingApp(display: SCDisplay, content: SCShareableContent) -> SCContentFilter {
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        if let app = content.applications.first(where: { $0.bundleIdentifier == bundleID }) {
+            return SCContentFilter(display: display, excludingApplications: [app], exceptingWindows: [])
+        }
+        return SCContentFilter(display: display, excludingWindows: [])
     }
 
     func captureArea(_ rect: CGRect, displayID: CGDirectDisplayID) async throws -> CGImage {

@@ -122,6 +122,9 @@ struct LauncherView: View {
     }
 
     private func handleAction(_ action: LaunchAction) {
+        // Exit any active area-selection overlay so its dark scrim doesn't
+        // linger when switching to a different capture mode.
+        AreaSelectionWindow.dismissActive()
         hideLauncherWindow()
         switch action {
         case .imageFullscreen:     captureFullscreen()

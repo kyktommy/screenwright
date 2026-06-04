@@ -35,6 +35,9 @@ final class AreaSelectionState {
 final class AreaSelectionWindow: NSPanel {
     private var onCancel: (() -> Void)?
 
+    /// Currently-displayed selection overlays. Only one selection session may exist at a time.
+    private static var activeWindows: [AreaSelectionWindow] = []
+
     override var canBecomeKey: Bool { true }
 
     override func keyDown(with event: NSEvent) {
@@ -46,12 +49,21 @@ final class AreaSelectionWindow: NSPanel {
         }
     }
 
+    /// Tear down any selection overlays from a previous session so scrims never stack.
+    static func dismissActive() {
+        for w in activeWindows { w.orderOut(nil) }
+        activeWindows.removeAll()
+    }
+
     /// Show area selection overlays on ALL screens with shared state.
     @discardableResult
     static func show(
         onConfirm: @escaping (AreaSelection) -> Void,
         onCancel: @escaping () -> Void
     ) -> [AreaSelectionWindow] {
+        // Exit any previous selection session before entering a new one.
+        dismissActive()
+
         var windows: [AreaSelectionWindow] = []
         let sharedState = AreaSelectionState()
 
@@ -80,7 +92,7 @@ final class AreaSelectionWindow: NSPanel {
             window.becomesKeyOnlyIfNeeded = false
             window.acceptsMouseMovedEvents = true
             window.onCancel = {
-                for w in windows { w.orderOut(nil) }
+                dismissActive()
                 onCancel()
             }
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -97,7 +109,7 @@ final class AreaSelectionWindow: NSPanel {
                 screenWidth: screenSize.width,
                 screenHeight: screenSize.height,
                 onConfirm: {
-                    for w in windows { w.orderOut(nil) }
+                    dismissActive()
                     guard let globalRect = sharedState.globalRect, sharedState.hasValidSelection else { return }
 
                     // Find which screen contains the center of the selection
@@ -120,7 +132,7 @@ final class AreaSelectionWindow: NSPanel {
                     onConfirm(AreaSelection(rect: localRect, displayID: target.displayID))
                 },
                 onCancel: {
-                    for w in windows { w.orderOut(nil) }
+                    dismissActive()
                     onCancel()
                 }
             )
@@ -130,6 +142,7 @@ final class AreaSelectionWindow: NSPanel {
             windows.append(window)
         }
 
+        activeWindows = windows
         return windows
     }
 }

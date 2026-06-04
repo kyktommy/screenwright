@@ -6,6 +6,8 @@ import ScreenCaptureKit
 struct PermissionOverlay: ViewModifier {
     @State private var hasPermission = CGPreflightScreenCaptureAccess()
     @State private var checkTimer: Timer?
+    /// Tracks whether the overlay was shown (permission was denied on appear).
+    @State private var wasShowingOverlay = false
 
     func body(content: Content) -> some View {
         ZStack {
@@ -64,8 +66,16 @@ struct PermissionOverlay: ViewModifier {
             }
         }
         .animation(.easeInOut(duration: 0.4), value: hasPermission)
-        .onAppear { startPollingPermission() }
+        .onAppear {
+            wasShowingOverlay = !hasPermission
+            startPollingPermission()
+        }
         .onDisappear { checkTimer?.invalidate() }
+        .onChange(of: hasPermission) { _, granted in
+            if granted && wasShowingOverlay {
+                hideLauncherWindow()
+            }
+        }
     }
 
     private func stepRow(number: Int, text: String) -> some View {
@@ -98,6 +108,15 @@ struct PermissionOverlay: ViewModifier {
     private func openSystemSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Hide the launcher window after permission setup completes.
+    private func hideLauncherWindow() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) {
+                window.orderOut(nil)
+            }
         }
     }
 }
