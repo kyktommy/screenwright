@@ -1,6 +1,8 @@
 # Screenwright
 
-Native macOS screenshot & video capture app with Liquid Glass UI. macOS 26+ / Xcode 26.2 / Swift 5.
+Native macOS screenshot & video capture app with a Liquid Glass UI. macOS 26+ / Xcode 26.2 / Swift 5. Zero external dependencies — Apple frameworks only.
+
+Full behavioral spec: [SPEC.md](SPEC.md). This file is the working brief: what exists, what bites, and the design direction to hold to.
 
 ## Build & Run
 
@@ -10,23 +12,54 @@ xcodebuild -scheme screenwright -configuration Debug build
 
 Open `screenwright.xcodeproj` in Xcode for full build/run/debug.
 
-## Architecture
+## Stack
 
-- **UI:** SwiftUI with `@Observable` (not ObservableObject/Combine)
-- **State:** `AppState` (app-wide), `AnnotationViewModel` (per-canvas), `VideoEditorViewModel` (per-editor)
-- **AppKit bridge:** `NSPanel` for area selection overlay, recording HUD, recording overlay
-- **Capture:** ScreenCaptureKit (`SCStream`, `SCRecordingOutput`, `SCScreenshotManager`)
-- **Export:** `CGContext` + `NSBitmapImageRep` for images, `AVAssetExportSession` for video
-- **Dependencies:** Zero external -- Apple frameworks only
+- **UI:** SwiftUI with `@Observable` (Observation framework — not `ObservableObject`/Combine).
+- **State:** `AppState` (app-wide), `AnnotationViewModel` (per canvas), `VideoEditorViewModel` / `VideoAnnotationViewModel` (per editor).
+- **AppKit bridges (`NSPanel`):** area selection overlay, recording HUD, draw-on-screen overlay.
+- **Capture/record:** ScreenCaptureKit (`SCStream`, `SCRecordingOutput`, `SCScreenshotManager`).
+- **Export:** `CGContext` + `NSBitmapImageRep` (images); `AVMutableComposition` + `AVAssetExportSession` (video).
 
-## Key Conventions
+## Features
 
-- All app windows are excluded from screen recordings via `SCContentFilter(display:excludingApplications:exceptingWindows:[])`
-- Annotations stored in image-space coordinates; view model converts to/from view coords
-- Undo/redo is snapshot-based (full `[Annotation]` array), 50-level cap
-- Area selection rects are in SwiftUI view coordinates (top-left origin)
-- Video encoder requires even pixel dimensions
-- Theme (light/dark/system) applied globally via `NSApp.appearance`
-- Settings persisted via `@AppStorage` (UserDefaults)
-- Launcher UI: 3 rows (image, video, settings+quit) separated by dividers
-- Menu bar popover uses darker background for contrast
+- **Screenshot capture** — area (drag-select overlay), full display, multi-screen picker, window picker, file import.
+- **Video recording** — same four sources; floating non-activating HUD with timer + pause/stop.
+- **Annotation canvas** — Select, Arrow, Line, Brush (freehand), Rectangle, Ellipse, Blur/mosaic, Text. Color + stroke width, snapshot undo/redo, clear-all. Shared by screenshots, the video editor, and draw-on-screen.
+- **Video editor** — trim, aligned annotation timeline with drag-to-reorder (z-index), crop toggle, timed text overlays, transport with trim-aware playback.
+- **Draw on Screen** — full-screen overlay to draw on the live desktop; Esc toggles draw ↔ click-through, double-Esc exits.
+- **Export** — images (JPEG/PNG, 1–3×, dynamic bounds that include overflow marks); video (MP4/MOV, quality presets, crop + annotations + text baked in).
+- **File opening** — Dock drag, `onOpenURL`, and Pick panels; extension-routed to canvas or editor.
+
+## Pitfalls
+
+These are the non-obvious rules that, if broken, cause real bugs — most are scars from actual failures.
+
+- **Annotations are stored in image-space (pixel) coordinates.** Never store view coords. Always map through `toImagePoint` / `toViewPoint`. This is what makes zoom, window resize, and high-scale export correct.
+- **WYSIWYG scaling:** stroke widths, font sizes, arrowheads, and shadows must be multiplied by the zoom scale on canvas so they match the 1× export.
+- **Exclude all app windows from recordings** via `SCContentFilter(...excludingApplications:...)`. The tool must never appear in its own output.
+- **Area capture/record needs the overlay gone first.** Hide the selection panel, then wait (~150ms record / ~200ms launcher-hide) before capturing — otherwise the dark scrim ends up in the shot.
+- **Video pixel dimensions must be even.** Force even on crop/area output or the encoder fails.
+- **`NSSavePanel` must be presented from the parent after the sheet dismisses, with a ~400ms delay.** Presenting from inside a dismissing sheet causes window-hierarchy conflicts.
+- **Crop forces `AVAssetExportPresetHighestQuality`.** Fixed-resolution presets silently ignore a custom `renderSize`, so the crop wouldn't apply.
+- **Blur must be opaque and render under everything** (two-pass: blur first). It's redaction — a leaky or on-top blur is a privacy bug. Rebuild the mosaic cache on undo/move/resize.
+- **Arrow = shaft-with-shadow + head-without-shadow**, shaft shortened to the head base. A single shadowed path produces an internal seam in the head.
+- **Drag-to-reorder mutates the array once, on drop.** During drag use visual offsets only and key `ForEach` by UUID — mutating mid-drag brings back the oscillation bug.
+- **Coordinate origin flips:** image export and Core Animation video render flip Y from SwiftUI's top-left. Get this wrong and annotations render upside down or mirrored.
+- **Video annotation list is reversed from the array** (top of list = frontmost). New annotations append to the array = appear on top.
+- **Draw-on-screen mode/key-window dance:** in draw mode the canvas panel is key (captures pointer + Esc); in normal mode it's click-through and the toolbar panel becomes key. Don't collapse these — the whole feature depends on which window owns the click.
+- **AppKit→SwiftUI file opening goes through `NotificationCenter`** because the app delegate can't reach `@Environment(\.openWindow)`.
+
+## UX Direction
+
+The throughline: **capture is frequent and low-deliberation; markup is deliberate; the tool itself is invisible.** Optimize accordingly.
+
+- **One glance, one click to capture.** The launcher groups by output (Screenshot / Video / Tools) with the same four-verb vocabulary (Area · screen · Window · Pick). Don't add steps to the capture path; push configuration into Settings.
+- **Commit on the gesture.** Area selection fires on release — no confirm button. The drag is the confirmation.
+- **WYSIWYG is a promise.** What's on the canvas is what exports, including marks drawn past the image edge (dynamic bounds). Never silently clip.
+- **The app never appears in its own output.** Windows excluded from recordings; launcher hidden before capture.
+- **Direct manipulation.** Generous hit pads, distinct hover/selected states, direction-specific cursors. Users aim at the thing, not its 2px outline.
+- **One consistent "active" signal everywhere** — accent-filled shape + white glyph + morphing glass — for every tool, segment, and picker. Monospaced numerics for any live-updating value so digits don't jitter.
+- **Mode clarity when clicks are ambiguous.** Draw-on-screen color-codes its border (accent = drawing/armed, green = passive/click-through) and hides controls you can't use in the current mode.
+- **Destructive actions are reversible.** Clear-all confirms and is undoable; the only deliberate one-way action is committed blur (by design — it's redaction).
+- **Match the platform.** Filenames in the system save panel, `Alternate` file-handler rank (a utility, not a Preview replacement), immediate theme/visibility changes, 4pt spacing grid.
+- **Styling lives in code, intent lives in [SPEC.md](SPEC.md).** When changing UI, preserve the *pattern* (glass treatment, selection signal, grid) rather than inventing one-off colors.
