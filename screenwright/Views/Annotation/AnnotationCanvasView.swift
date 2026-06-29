@@ -397,6 +397,8 @@ struct AnnotationToolbarView<ExportContent: View>: View {
     let onToolChange: () -> Void
     var showCrop: Bool = false
     var hideBlur: Bool = false
+    var floating: Bool = false  // true: hug content (floating pill); false: full-width docked bar
+    var highlightSelectedTool: Bool = true  // false: don't mark a tool active (e.g. while drawing is paused)
     var isCropActive: Binding<Bool>? = nil
     @ViewBuilder let exportContent: () -> ExportContent
 
@@ -405,105 +407,115 @@ struct AnnotationToolbarView<ExportContent: View>: View {
     @Namespace private var toolNamespace
 
     var body: some View {
-        ZStack {
-            HStack(spacing: 12) {
-                GlassEffectContainer(spacing: 4) {
-                    HStack(spacing: 4) {
-                        toolButton(.select,    icon: "cursorarrow")
-                        toolButton(.arrow,     icon: "arrow.up.right")
-                        toolButton(.line,      icon: "line.diagonal")
-                        toolButton(.brush,     icon: "scribble.variable")
-                        toolButton(.rectangle, icon: "rectangle")
-                        toolButton(.ellipse,   icon: "circle")
-                        if !hideBlur { toolButton(.blur, icon: "eye.slash") }
-                        toolButton(.text,      icon: "textformat")
-                        if showCrop, let cropBinding = isCropActive {
-                            let isActive = cropBinding.wrappedValue
-                            Button {
-                                withAnimation(.smooth(duration: 0.2)) {
-                                    cropBinding.wrappedValue.toggle()
-                                }
-                            } label: {
-                                Image(systemName: "crop").symbolRenderingMode(.monochrome).font(.system(size: 14))
-                                    .foregroundStyle(isActive ? .white : .primary)
-                                    .frame(width: 32, height: 32).contentShape(Circle())
-                                    .background { if isActive { Circle().fill(Color.accentColor) } }
-                            }
-                            .buttonStyle(.plain)
-                            .glassEffect(isActive ? .clear.interactive() : .regular.interactive(), in: .circle)
-                        }
-                    }
-                }
-
-                Button { showColorPopover.toggle() } label: {
-                    Circle().fill(selectedColor).frame(width: 20, height: 20)
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .popover(isPresented: $showColorPopover) {
-                    ColorPaletteView(selectedColor: $selectedColor, showPopover: $showColorPopover)
-                }
-
-                Button { showStrokePopover.toggle() } label: {
-                    ZStack {
-                        Capsule().fill(Color.clear)
-                            .frame(width: 56, height: 32)
-                        HStack(spacing: 3) {
-                            Circle().fill(Color.primary)
-                                .frame(width: min(max(strokeWidth, 3), 12), height: min(max(strokeWidth, 3), 12))
-                            Text("\(Int(strokeWidth))").font(.system(size: 11, design: .monospaced))
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .popover(isPresented: $showStrokePopover) {
-                    StrokeWidthSlider(strokeWidth: $strokeWidth, showPopover: $showStrokePopover)
-                }
-
-                Button(action: onUndo) {
-                    Image(systemName: "arrow.uturn.backward").font(.system(size: 14))
-                        .frame(width: 32, height: 32).contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .disabled(!canUndo)
-                .keyboardShortcut("z", modifiers: .command)
-
-                Button(action: onRedo) {
-                    Image(systemName: "arrow.uturn.forward").font(.system(size: 14))
-                        .frame(width: 32, height: 32).contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .disabled(!canRedo)
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-
-                Button(action: onClear) {
-                    Image(systemName: "trash").font(.system(size: 14))
-                        .frame(width: 32, height: 32).contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-            }
-
-            HStack {
-                Spacer()
-                exportContent()
-            }
-            .padding(.trailing, 16)
+        HStack(spacing: 8) {
+            controlGroup
+            sectionDivider
+            exportContent()
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: floating ? nil : .infinity)
         .background(.bar)
+    }
+
+    /// Drawing tools + style + history controls, evenly spaced and grouped by dividers.
+    @ViewBuilder
+    private var controlGroup: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                toolButton(.select,    icon: "cursorarrow")
+                toolButton(.arrow,     icon: "arrow.up.right")
+                toolButton(.line,      icon: "line.diagonal")
+                toolButton(.brush,     icon: "scribble.variable")
+                toolButton(.rectangle, icon: "rectangle")
+                toolButton(.ellipse,   icon: "circle")
+                if !hideBlur { toolButton(.blur, icon: "eye.slash") }
+                toolButton(.text,      icon: "textformat")
+                if showCrop, let cropBinding = isCropActive {
+                    let isActive = cropBinding.wrappedValue
+                    Button {
+                        withAnimation(.smooth(duration: 0.2)) {
+                            cropBinding.wrappedValue.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "crop").symbolRenderingMode(.monochrome).font(.system(size: 14))
+                            .foregroundStyle(isActive ? .white : .primary)
+                            .frame(width: 32, height: 32).contentShape(Circle())
+                            .background { if isActive { Circle().fill(Color.accentColor) } }
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(isActive ? .clear.interactive() : .regular.interactive(), in: .circle)
+                }
+            }
+        }
+
+        sectionDivider
+
+        Button { showColorPopover.toggle() } label: {
+            Circle().fill(selectedColor).frame(width: 20, height: 20)
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .popover(isPresented: $showColorPopover) {
+            ColorPaletteView(selectedColor: $selectedColor, showPopover: $showColorPopover)
+        }
+
+        Button { showStrokePopover.toggle() } label: {
+            ZStack {
+                Capsule().fill(Color.clear)
+                    .frame(width: 56, height: 32)
+                HStack(spacing: 3) {
+                    Circle().fill(Color.primary)
+                        .frame(width: min(max(strokeWidth, 3), 12), height: min(max(strokeWidth, 3), 12))
+                    Text("\(Int(strokeWidth))").font(.system(size: 11, design: .monospaced))
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .popover(isPresented: $showStrokePopover) {
+            StrokeWidthSlider(strokeWidth: $strokeWidth, showPopover: $showStrokePopover)
+        }
+
+        sectionDivider
+
+        Button(action: onUndo) {
+            Image(systemName: "arrow.uturn.backward").font(.system(size: 14))
+                .frame(width: 32, height: 32).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(!canUndo)
+        .keyboardShortcut("z", modifiers: .command)
+
+        Button(action: onRedo) {
+            Image(systemName: "arrow.uturn.forward").font(.system(size: 14))
+                .frame(width: 32, height: 32).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .disabled(!canRedo)
+        .keyboardShortcut("z", modifiers: [.command, .shift])
+
+        Button(action: onClear) {
+            Image(systemName: "trash").font(.system(size: 14))
+                .frame(width: 32, height: 32).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    private var sectionDivider: some View {
+        Divider().frame(height: 24)
     }
 
     @ViewBuilder
     private func toolButton(_ tool: AnnotationTool, icon: String) -> some View {
-        let isActive = selectedTool == tool
+        let isActive = highlightSelectedTool && selectedTool == tool
         Button {
             onToolChange()
             withAnimation(.smooth(duration: 0.2)) { selectedTool = tool }

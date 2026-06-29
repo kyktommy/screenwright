@@ -63,15 +63,10 @@ final class ScreenDrawController {
 
         // Floating toolbar — created hidden; shown only in normal mode, where it
         // is the key window so its buttons/popovers are reliably clickable.
-        // Positioned just below the menu bar / notch via visibleFrame.
-        let barWidth = min(700, screen.frame.width - 80)
-        let barHeight: CGFloat = 72
+        // Sized to fit its content (a content-hugging pill) and centered just
+        // below the menu bar / notch via visibleFrame.
         let bar = ScreenDrawToolbarPanel(
-            contentRect: CGRect(
-                x: screen.frame.midX - barWidth / 2,
-                y: screen.visibleFrame.maxY - 8 - barHeight,
-                width: barWidth, height: barHeight
-            ),
+            contentRect: CGRect(x: 0, y: 0, width: 100, height: 72),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
@@ -87,7 +82,17 @@ final class ScreenDrawController {
             onReturnToDraw: { [weak self] in self?.setControlMode(false) },
             onExit: { [weak self] in self?.stop() }
         )
-        bar.contentView = FirstMouseHostingView(rootView: toolbar)
+        let host = FirstMouseHostingView(rootView: toolbar)
+        bar.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let fit = host.fittingSize
+        let barWidth = ceil(fit.width), barHeight = ceil(fit.height)
+        bar.setFrame(
+            CGRect(x: screen.frame.midX - barWidth / 2,
+                   y: screen.visibleFrame.maxY - 8 - barHeight,
+                   width: barWidth, height: barHeight),
+            display: false
+        )
         toolbarWindow = bar   // intentionally not ordered front yet (hidden in draw mode)
 
         installKeyMonitor()
@@ -113,10 +118,17 @@ final class ScreenDrawController {
     private func setControlMode(_ on: Bool) {
         guard let canvas = canvasWindow else { return }
         viewModel?.commitText()
+        // Dismiss any active selection/hover so it doesn't linger across the switch.
+        viewModel?.selectedAnnotationID = nil
+        viewModel?.hoveredAnnotationID = nil
+        viewModel?.hoveredResizeHandle = nil
         state.isControlMode = on
         canvas.ignoresMouseEvents = on
         if on {
             // Normal mode: desktop is usable, toolbox visible & interactive.
+            // The canvas stops hover-tracking here, so restore the arrow cursor
+            // explicitly (the desktop takes over again once the mouse moves).
+            NSCursor.arrow.set()
             toolbarWindow?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         } else {
@@ -145,6 +157,10 @@ final class ScreenDrawController {
             case 51, 117: // delete / forward-delete
                 if vm?.isEditingText == true { return event }
                 vm?.deleteSelected(); return nil
+            case 6 where event.modifierFlags.contains(.command): // cmd+z / cmd+shift+z
+                if vm?.isEditingText == true { return event }     // let the text field handle its own undo
+                if event.modifierFlags.contains(.shift) { vm?.redo() } else { vm?.undo() }
+                return nil
             default:
                 return event
             }
@@ -229,6 +245,9 @@ struct ScreenDrawCanvasView: View {
                         }
                 )
                 .onContinuousHover { phase in
+                    // In interact mode the desktop owns the cursor — never apply
+                    // a drawing cursor.
+                    guard !state.isControlMode else { return }
                     switch phase {
                     case .active(let location):
                         cursorForHover(location: location, imageFrame: imageFrame).set()
@@ -339,7 +358,10 @@ struct ScreenDrawToolbarView: View {
             onClear: { viewModel.clearAll() },
             // Picking a tool (not color/exit) jumps straight back to draw mode.
             onToolChange: { viewModel.commitText(); onReturnToDraw() },
-            hideBlur: true
+            hideBlur: true,
+            floating: true,
+            // Toolbar only appears while drawing is paused — don't mark a tool armed.
+            highlightSelectedTool: false
         ) {
             HStack(spacing: 8) {
                 Button(action: onReturnToDraw) {
