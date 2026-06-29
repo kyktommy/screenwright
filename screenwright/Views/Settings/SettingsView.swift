@@ -20,10 +20,13 @@ struct SettingsView: View {
 private struct GeneralSettingsTab: View {
     @AppStorage("globalShortcutKeyCode") private var shortcutKeyCode = 0
     @AppStorage("globalShortcutModifiers") private var shortcutModifiers = 0
+    @AppStorage("drawShortcutKeyCode") private var drawShortcutKeyCode = 0
+    @AppStorage("drawShortcutModifiers") private var drawShortcutModifiers = 0
     @AppStorage("appTheme") private var appTheme = "system"
     @AppStorage("displayModeDock") private var showInDock = false
     @AppStorage("displayModeMenu") private var showInMenu = true
     @State private var isRecordingShortcut = false
+    @State private var isRecordingDrawShortcut = false
 
     private var activeCount: Int {
         [showInDock, showInMenu].filter(\.self).count
@@ -50,17 +53,28 @@ private struct GeneralSettingsTab: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Global Shortcut") {
+            Section("Global Shortcuts") {
                 HStack {
                     Text("Activate Screenwright")
                     Spacer()
                     ShortcutRecorderButton(
                         keyCode: $shortcutKeyCode,
                         modifiers: $shortcutModifiers,
-                        isRecording: $isRecordingShortcut
+                        isRecording: $isRecordingShortcut,
+                        defaultDisplay: "⌘⇧S"
                     )
                 }
-                Text("Default: ⌘⇧S")
+                HStack {
+                    Text("Toggle Draw Mode")
+                    Spacer()
+                    ShortcutRecorderButton(
+                        keyCode: $drawShortcutKeyCode,
+                        modifiers: $drawShortcutModifiers,
+                        isRecording: $isRecordingDrawShortcut,
+                        defaultDisplay: "⌘⇧D"
+                    )
+                }
+                Text("Defaults: ⌘⇧S · Draw ⌘⇧D")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -153,6 +167,7 @@ private struct ShortcutRecorderButton: View {
     @Binding var keyCode: Int
     @Binding var modifiers: Int
     @Binding var isRecording: Bool
+    var defaultDisplay: String = "⌘⇧S"
 
     var body: some View {
         Button {
@@ -179,7 +194,7 @@ private struct ShortcutRecorderButton: View {
     }
 
     private var shortcutDisplayString: String {
-        guard keyCode > 0 || modifiers > 0 else { return "⌘⇧S" }
+        guard keyCode > 0 || modifiers > 0 else { return defaultDisplay }
         let mods = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
         var parts: [String] = []
         if mods.contains(.control) { parts.append("⌃") }

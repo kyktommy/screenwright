@@ -75,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
     private var globalMonitor: Any?
     private var localMonitor: Any?
+    private var drawGlobalMonitor: Any?
+    private var drawLocalMonitor: Any?
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let appState else { return }
@@ -148,6 +150,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func registerGlobalShortcut() {
         if let gm = globalMonitor { NSEvent.removeMonitor(gm); globalMonitor = nil }
         if let lm = localMonitor { NSEvent.removeMonitor(lm); localMonitor = nil }
+        if let gm = drawGlobalMonitor { NSEvent.removeMonitor(gm); drawGlobalMonitor = nil }
+        if let lm = drawLocalMonitor { NSEvent.removeMonitor(lm); drawLocalMonitor = nil }
 
         let keyCode = UInt16(UserDefaults.standard.integer(forKey: "globalShortcutKeyCode"))
         let modRaw = UserDefaults.standard.integer(forKey: "globalShortcutModifiers")
@@ -166,6 +170,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == targetKey && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == targetMods {
                 self?.activateLauncher()
+                return nil
+            }
+            return event
+        }
+
+        // Draw-mode toggle shortcut — default ⌘⇧D (keyCode 2)
+        let drawKeyStored = UInt16(UserDefaults.standard.integer(forKey: "drawShortcutKeyCode"))
+        let drawModRaw = UserDefaults.standard.integer(forKey: "drawShortcutModifiers")
+        let drawKey = drawKeyStored > 0 ? drawKeyStored : 2
+        let drawMods: NSEvent.ModifierFlags = drawModRaw > 0
+            ? NSEvent.ModifierFlags(rawValue: UInt(drawModRaw)).intersection(.deviceIndependentFlagsMask)
+            : [.command, .shift]
+
+        drawGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == drawKey && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == drawMods {
+                ScreenDrawController.shared.toggle()
+            }
+        }
+        drawLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == drawKey && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == drawMods {
+                ScreenDrawController.shared.toggle()
                 return nil
             }
             return event

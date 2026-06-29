@@ -42,6 +42,32 @@ struct LauncherView: View {
                 ])
             }
 
+            // Tools section — Draw occupies the first quarter, matching the
+            // 4-cell grid of the rows above.
+            VStack(spacing: 8) {
+                highlightedTitle("Tools", color: .green)
+                HStack(spacing: 0) {
+                    Button { handleAction(.drawMode) } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "pencil.tip.crop.circle")
+                                .font(.system(size: 28))
+                                .symbolRenderingMode(.monochrome)
+                                .frame(height: 32)
+                            Text("Draw").font(.system(size: 13))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 80)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    ForEach(0..<3, id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(height: 80)
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+            }
+
             // Settings + Close
             HStack {
                 Button { openSettings() } label: {
@@ -137,6 +163,12 @@ struct LauncherView: View {
         case .videoArea:           openAreaSelectionForVideo()
         case .videoWindow:         openWindow(id: "windowPicker", value: CaptureType.video)
         case .videoPick:           pickVideoFile()
+        case .drawMode:
+            if NSScreen.screens.count > 1 {
+                openWindow(id: "screenPicker", value: CaptureType.draw)
+            } else {
+                ScreenDrawController.shared.begin(on: NSScreen.main ?? NSScreen.screens[0])
+            }
         }
     }
 
@@ -349,4 +381,5 @@ private enum VideoSource {
 enum LaunchAction {
     case imageArea, imageFullscreen, imageScreenPicker, imageWindow, imagePick
     case videoArea, videoFullscreen, videoScreenPicker, videoWindow, videoPick
+    case drawMode
 }

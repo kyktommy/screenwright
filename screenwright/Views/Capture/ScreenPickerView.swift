@@ -23,7 +23,7 @@ struct ScreenPickerView: View {
         VStack(spacing: 0) {
             // Header
             HStack {
-                Text(captureType == .video ? "Record a Screen" : "Capture a Screen")
+                Text(headerTitle)
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button {
@@ -98,11 +98,28 @@ struct ScreenPickerView: View {
         isLoading = false
     }
 
+    private var headerTitle: String {
+        switch captureType {
+        case .video: "Record a Screen"
+        case .draw:  "Draw on a Screen"
+        case .image: "Capture a Screen"
+        }
+    }
+
     private func selectDisplay(_ info: DisplayInfo) {
-        if captureType == .video {
-            startDisplayRecording(info)
-        } else {
-            captureDisplayScreenshot(info)
+        switch captureType {
+        case .video: startDisplayRecording(info)
+        case .draw:  startDraw(info)
+        case .image: captureDisplayScreenshot(info)
+        }
+    }
+
+    private func startDraw(_ info: DisplayInfo) {
+        let screen = NSScreen.screens.first { $0.displayID == info.id }
+        dismiss()
+        // Start after the picker window closes so the canvas keeps key focus.
+        DispatchQueue.main.async {
+            if let screen { ScreenDrawController.shared.begin(on: screen) }
         }
     }
 

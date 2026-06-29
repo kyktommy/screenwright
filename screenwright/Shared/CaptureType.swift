@@ -3,6 +3,7 @@ import CoreGraphics
 enum CaptureType: String, Codable, Hashable, CaseIterable {
     case image
     case video
+    case draw
 }
 
 enum FileExtensions {
