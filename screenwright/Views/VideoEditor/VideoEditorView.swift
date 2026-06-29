@@ -166,16 +166,21 @@ struct VideoEditorView: View {
                             }
                         )
                     ) {
-                        DraggableExportIcon(
-                            label: "VIDEO",
-                            formatTag: "MP4",
-                            iconName: "film",
-                            suggestedName: "\(viewModel.project.suggestedFilename).mp4",
-                            onClick: { viewModel.showExportDialog = true },
-                            fileProvider: {
-                                exportVideoToTempFile(project: viewModel.project)
+                        HStack(spacing: 8) {
+                            CloudShareButton {
+                                try await shareVideo(project: viewModel.project)
                             }
-                        )
+                            DraggableExportIcon(
+                                label: "VIDEO",
+                                formatTag: "MP4",
+                                iconName: "film",
+                                suggestedName: "\(viewModel.project.suggestedFilename).mp4",
+                                onClick: { viewModel.showExportDialog = true },
+                                fileProvider: {
+                                    exportVideoToTempFile(project: viewModel.project)
+                                }
+                            )
+                        }
                     }
 
                     Divider()
@@ -725,6 +730,15 @@ private struct TransportControlsView: View {
         }
     }
 
+}
+
+/// Bakes the trimmed/cropped/annotated video and uploads it to Cloudinary, returning the shared URL.
+private func shareVideo(project: VideoProject) async throws -> URL {
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("\(project.suggestedFilename).mp4")
+    try? FileManager.default.removeItem(at: tempURL)
+    try await ExportService().exportVideo(project: project, to: tempURL, format: .mp4, quality: .high)
+    return try await CloudinaryManager.shared.share(videoURL: tempURL)
 }
 
 /// Exports trimmed/cropped/annotated video to a temp file for drag-and-drop.

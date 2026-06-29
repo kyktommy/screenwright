@@ -10,8 +10,10 @@ struct SettingsView: View {
                 .tabItem { Label("Image", systemImage: "photo") }
             VideoSettingsTab()
                 .tabItem { Label("Video", systemImage: "film") }
+            SharingSettingsTab()
+                .tabItem { Label("Sharing", systemImage: "square.and.arrow.up") }
         }
-        .frame(width: 450, height: 340)
+        .frame(width: 450, height: 420)
     }
 }
 
@@ -158,6 +160,138 @@ private struct VideoSettingsTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// MARK: - Sharing Tab
+
+private struct SharingSettingsTab: View {
+    @State private var cloud = CloudinaryManager.shared
+    @Environment(\.openWindow) private var openWindow
+    @State private var cloudName = ""
+    @State private var apiKey = ""
+    @State private var apiSecret = ""
+    @State private var showDeleteConfirm = false
+    @State private var isDeleting = false
+    @State private var resultMessage: String?
+    @State private var isSaving = false
+    @State private var saveMessage: String?
+    @State private var saveSucceeded = false
+
+    private var sharedCount: Int { cloud.sharedAssets.count }
+
+    private func saveCredentials() {
+        Task {
+            isSaving = true
+            saveMessage = nil
+            do {
+                try await cloud.validateAndSave(CloudinaryCredentials(
+                    cloudName: cloudName.trimmingCharacters(in: .whitespaces),
+                    apiKey: apiKey.trimmingCharacters(in: .whitespaces),
+                    apiSecret: apiSecret.trimmingCharacters(in: .whitespaces)
+                ))
+                saveSucceeded = true
+                saveMessage = "Verified & saved"
+            } catch {
+                saveSucceeded = false
+                saveMessage = error.localizedDescription
+            }
+            isSaving = false
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section("Cloudinary Account") {
+                TextField("Cloud Name", text: $cloudName)
+                TextField("API Key", text: $apiKey)
+                SecureField("API Secret", text: $apiSecret)
+
+                HStack {
+                    Button("Verify & Save") { saveCredentials() }
+                        .disabled(cloudName.isEmpty || apiKey.isEmpty || apiSecret.isEmpty || isSaving)
+
+                    if isSaving { ProgressView().controlSize(.small) }
+
+                    Spacer()
+
+                    if let saveMessage {
+                        Label(saveMessage, systemImage: saveSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(saveSucceeded ? .green : .red).font(.caption)
+                            .lineLimit(1)
+                    } else if cloud.isConfigured {
+                        Label("Configured", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green).font(.caption)
+                    }
+                }
+                Text("Credentials are verified against Cloudinary, then stored in your macOS Keychain. Find them in your Cloudinary dashboard.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Shared Files") {
+                Text("\(sharedCount) file\(sharedCount == 1 ? "" : "s") shared via Screenwright.")
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Button {
+                        openWindow(id: "cloudGallery")
+                        NSApp.activate(ignoringOtherApps: true)
+                    } label: {
+                        Label("Browse All", systemImage: "square.grid.2x2")
+                    }
+                    .disabled(!cloud.isConfigured)
+
+                    Spacer()
+
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        if isDeleting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Delete All")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(!cloud.isConfigured || isDeleting)
+                }
+
+                if let resultMessage {
+                    Text(resultMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Removes every image and video Screenwright uploaded. Links stop working immediately.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            cloudName = cloud.credentials?.cloudName ?? ""
+            apiKey = cloud.credentials?.apiKey ?? ""
+            apiSecret = cloud.credentials?.apiSecret ?? ""
+        }
+        .confirmationDialog(
+            "Delete all shared files?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete All", role: .destructive) {
+                Task {
+                    isDeleting = true
+                    resultMessage = nil
+                    do {
+                        let count = try await cloud.stopSharingAll()
+                        resultMessage = "Deleted \(count) file\(count == 1 ? "" : "s")."
+                    } catch {
+                        resultMessage = error.localizedDescription
+                    }
+                    isDeleting = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes every asset Screenwright uploaded to Cloudinary. This cannot be undone.")
+        }
     }
 }
 

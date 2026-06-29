@@ -58,6 +58,16 @@ struct screenwrightApp: App {
         .defaultSize(width: 1080, height: 760)
         .windowResizability(.contentMinSize)
 
+        Window("Share to Cloudinary", id: "cloudUpload") {
+            CloudUploadView()
+        }
+        .defaultSize(width: 480, height: 460)
+
+        Window("Shared Files", id: "cloudGallery") {
+            CloudGalleryView()
+        }
+        .defaultSize(width: 640, height: 520)
+
         Settings {
             SettingsView()
         }
@@ -93,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         CGRequestScreenCaptureAccess()
         #endif
+        purgeTempFiles()
         registerGlobalShortcut()
         applyDisplayMode()
         applyTheme()
@@ -100,6 +111,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(settingsChanged),
             name: UserDefaults.didChangeNotification, object: nil
         )
+    }
+
+    /// Removes leftover export/share files from the app's temp directory. These are produced by
+    /// drag-export and Cloudinary uploads and are never needed across launches.
+    private func purgeTempFiles() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        guard let contents = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) else { return }
+        for url in contents {
+            try? fm.removeItem(at: url)
+        }
     }
 
     func setupMenuBar(appState: AppState) {

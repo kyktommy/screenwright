@@ -35,16 +35,22 @@ struct AnnotationCanvasView: View {
                 onClear: { showClearConfirm = true },
                 onToolChange: { viewModel.commitText() }
             ) {
-                DraggableExportIcon(
-                    label: "IMAGE",
-                    formatTag: exportFormat.rawValue,
-                    iconName: "photo",
-                    suggestedName: "\(viewModel.project.suggestedFilename).\(exportFormat == .png ? "png" : "jpg")",
-                    onClick: { showExportDialog = true },
-                    fileProvider: {
-                        exportImageToTempFile(viewModel: viewModel, format: exportFormat, quality: exportQuality)
+                HStack(spacing: 8) {
+                    CloudShareButton {
+                        try await shareImage(viewModel: viewModel, format: exportFormat, quality: exportQuality)
                     }
-                )
+                    DraggableExportIcon(
+                        label: "IMAGE",
+                        formatTag: exportFormat.rawValue,
+                        iconName: "photo",
+                        suggestedName: "\(viewModel.project.suggestedFilename).\(exportFormat == .png ? "png" : "jpg")",
+                        onClick: { showExportDialog = true },
+                        fileProvider: {
+                            exportImageToTempFile(viewModel: viewModel, format: exportFormat, quality: exportQuality)
+                        },
+                        eagerDrag: true
+                    )
+                }
             }
 
             Divider()
@@ -219,6 +225,21 @@ private func exportImageToTempFile(viewModel: AnnotationViewModel, format: Expor
     guard let d = data else { return nil }
     try? d.write(to: tempURL)
     return tempURL
+}
+
+/// Bakes the annotated image and uploads it to Cloudinary, returning the shared URL.
+private func shareImage(viewModel: AnnotationViewModel, format: ExportFormat, quality: Double) async throws -> URL {
+    guard let bitmap = viewModel.exportToBitmap() else { throw CloudinaryError.encodingFailed }
+    let data: Data?
+    switch format {
+    case .png:  data = bitmap.representation(using: .png, properties: [:])
+    case .jpeg: data = MozjpegEncoder.encode(bitmap, quality: Int(quality * 100))
+    }
+    guard let d = data else { throw CloudinaryError.encodingFailed }
+    let ext = format == .png ? "png" : "jpg"
+    return try await CloudinaryManager.shared.share(
+        imageData: d, filename: "\(viewModel.project.suggestedFilename).\(ext)"
+    )
 }
 
 // MARK: - Export request

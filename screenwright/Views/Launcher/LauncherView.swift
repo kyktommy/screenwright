@@ -60,7 +60,21 @@ struct LauncherView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    ForEach(0..<3, id: \.self) { _ in
+                    Divider().frame(height: 48)
+                    Button { handleAction(.cloudShare) } label: {
+                        VStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.up.on.square")
+                                .font(.system(size: 28))
+                                .symbolRenderingMode(.monochrome)
+                                .frame(height: 32)
+                            Text("Share").font(.system(size: 13))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 80)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    ForEach(0..<2, id: \.self) { _ in
                         Color.clear.frame(maxWidth: .infinity)
                     }
                 }
@@ -169,6 +183,9 @@ struct LauncherView: View {
             } else {
                 ScreenDrawController.shared.begin(on: NSScreen.main ?? NSScreen.screens[0])
             }
+        case .cloudShare:
+            openWindow(id: "cloudUpload")
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 
@@ -381,5 +398,5 @@ private enum VideoSource {
 enum LaunchAction {
     case imageArea, imageFullscreen, imageScreenPicker, imageWindow, imagePick
     case videoArea, videoFullscreen, videoScreenPicker, videoWindow, videoPick
-    case drawMode
+    case drawMode, cloudShare
 }

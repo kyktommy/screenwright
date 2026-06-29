@@ -10,6 +10,10 @@ struct DraggableExportIcon: View {
     let suggestedName: String // e.g. "screenshot-2026-04-01.jpg"
     let onClick: () -> Void
     let fileProvider: () -> URL?
+    /// When true, the file is generated up front and dragged via `NSItemProvider(contentsOf:)`,
+    /// which exposes it as a real file to any drop target (Chrome, WhatsApp, Mail, …).
+    /// Leave false for slow exports (video) so the drag isn't blocked while the file is produced.
+    var eagerDrag: Bool = false
 
     private let iconWidth: CGFloat = 30
     private let iconHeight: CGFloat = 38
@@ -31,6 +35,16 @@ struct DraggableExportIcon: View {
         fileDocumentIcon
             .onTapGesture(perform: onClick)
             .onDrag {
+                if eagerDrag {
+                    // Produce the file now so the drag carries a concrete, copyable file.
+                    guard let url = self.fileProvider(),
+                          let provider = NSItemProvider(contentsOf: url) else {
+                        return NSItemProvider()
+                    }
+                    provider.suggestedName = suggestedName
+                    return provider
+                }
+
                 let provider = NSItemProvider()
                 let type = utType
                 provider.suggestedName = suggestedName
