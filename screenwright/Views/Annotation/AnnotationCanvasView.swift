@@ -412,6 +412,7 @@ struct AnnotationToolbarView<ExportContent: View>: View {
                         toolButton(.select,    icon: "cursorarrow")
                         toolButton(.arrow,     icon: "arrow.up.right")
                         toolButton(.line,      icon: "line.diagonal")
+                        toolButton(.brush,     icon: "scribble.variable")
                         toolButton(.rectangle, icon: "rectangle")
                         toolButton(.ellipse,   icon: "circle")
                         if !hideBlur { toolButton(.blur, icon: "eye.slash") }

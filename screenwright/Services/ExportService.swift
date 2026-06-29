@@ -243,6 +243,8 @@ actor ExportService {
             return makeArrowLayer(a, videoHeight: h)
         case .line:
             return makeLineLayer(a, videoHeight: h)
+        case .brush:
+            return makeBrushLayer(a, videoHeight: h)
         case .rectangle:
             return makeRectangleLayer(a, videoHeight: h)
         case .ellipse:
@@ -318,6 +320,26 @@ actor ExportService {
         layer.fillColor = nil
         layer.lineWidth = a.strokeWidth
         layer.lineCap = .round
+        layer.shadowColor = CGColor.black
+        layer.shadowOpacity = 0.45
+        layer.shadowRadius = 3
+        layer.shadowOffset = CGSize(width: 1, height: -1)
+        return layer
+    }
+
+    private func makeBrushLayer(_ a: Annotation, videoHeight: CGFloat) -> CALayer {
+        guard let first = a.points.first else { return CALayer() }
+        let path = CGMutablePath()
+        path.move(to: flipY(first, h: videoHeight))
+        for pt in a.points.dropFirst() { path.addLine(to: flipY(pt, h: videoHeight)) }
+
+        let layer = CAShapeLayer()
+        layer.path = path
+        layer.strokeColor = NSColor(a.color).cgColor
+        layer.fillColor = nil
+        layer.lineWidth = a.strokeWidth
+        layer.lineCap = .round
+        layer.lineJoin = .round
         layer.shadowColor = CGColor.black
         layer.shadowOpacity = 0.45
         layer.shadowRadius = 3

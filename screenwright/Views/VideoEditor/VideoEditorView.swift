@@ -572,6 +572,7 @@ private struct AnnotationTimelineRow: View {
         switch annotation.type {
         case .arrow: "arrow.up.right"
         case .line: "line.diagonal"
+        case .brush: "scribble.variable"
         case .rectangle: "rectangle"
         case .ellipse: "circle"
         case .blur: "eye.slash"

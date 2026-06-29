@@ -42,6 +42,7 @@ final class VideoAnnotationViewModel {
     private var moveStartImagePoint: CGPoint?
     private var moveOriginalStart: CGPoint?
     private var moveOriginalEnd: CGPoint?
+    private var moveOriginalPoints: [CGPoint]?
     private var lastClickTime: Date = .distantPast
     private var lastClickAnnotationID: UUID?
 
@@ -118,6 +119,7 @@ final class VideoAnnotationViewModel {
         var a = annotation
         a.startPoint = clampToVideo(a.startPoint)
         a.endPoint = clampToVideo(a.endPoint)
+        if !a.points.isEmpty { a.points = a.points.map { clampToVideo($0) } }
         a.timeStart = 0
         a.timeEnd = duration  // default to full timeline
         pushUndo()
@@ -192,6 +194,9 @@ final class VideoAnnotationViewModel {
                 if (dx*dx)/(rx*rx) + (dy*dy)/(ry*ry) <= 1 { return a.id }
             case .arrow, .line:
                 if distToSeg(pt, a.startPoint, a.endPoint) < hp { return a.id }
+            case .brush:
+                guard a.points.count > 1 else { continue }
+                for i in 1..<a.points.count where distToSeg(pt, a.points[i-1], a.points[i]) < hp { return a.id }
             case .text:
                 guard !a.text.isEmpty else { continue }
                 let estH = a.estimatedTextHeight
@@ -242,7 +247,7 @@ final class VideoAnnotationViewModel {
                 (.middleLeft, CGPoint(x: minX, y: midY)), (.middleRight, CGPoint(x: maxX, y: midY)),
                 (.bottomLeft, CGPoint(x: minX, y: maxY)), (.bottomCenter, CGPoint(x: midX, y: maxY)), (.bottomRight, CGPoint(x: maxX, y: maxY)),
             ]
-        case .text: return []
+        case .brush, .text: return []
         }
     }
 
@@ -302,7 +307,7 @@ final class VideoAnnotationViewModel {
             }
             annotations[idx].startPoint = CGPoint(x: newMinX, y: newMinY)
             annotations[idx].endPoint = CGPoint(x: newMaxX, y: newMaxY)
-        case .text: break
+        case .brush, .text: break
         }
     }
 
@@ -326,6 +331,7 @@ final class VideoAnnotationViewModel {
                     moveStartImagePoint = toImagePoint(value.startLocation, imageFrame: imageFrame)
                     moveOriginalStart = annotations[idx].startPoint
                     moveOriginalEnd = annotations[idx].endPoint
+                    moveOriginalPoints = annotations[idx].points
                 }
             }
             if let rid = resizingAnnotationID, let handle = activeResizeHandle {
@@ -337,8 +343,9 @@ final class VideoAnnotationViewModel {
                 let dx = imagePt.x - origin.x, dy = imagePt.y - origin.y
                 let newStart = CGPoint(x: os.x + dx, y: os.y + dy)
                 let newEnd = CGPoint(x: oe.x + dx, y: oe.y + dy)
-                // Clamp the entire shape within video bounds
-                let bounds = rectFromPoints(newStart, newEnd)
+                // Clamp the entire shape within video bounds (use the freehand path bounds for brush)
+                let translatedPoints = moveOriginalPoints.map { $0.map { CGPoint(x: $0.x + dx, y: $0.y + dy) } }
+                let bounds = translatedPoints.map { pathBounds($0) } ?? rectFromPoints(newStart, newEnd)
                 var ox: CGFloat = 0, oy: CGFloat = 0
                 if bounds.minX < 0 { ox = -bounds.minX }
                 else if bounds.maxX > videoSize.width { ox = videoSize.width - bounds.maxX }
@@ -346,6 +353,9 @@ final class VideoAnnotationViewModel {
                 else if bounds.maxY > videoSize.height { oy = videoSize.height - bounds.maxY }
                 annotations[idx].startPoint = CGPoint(x: newStart.x + ox, y: newStart.y + oy)
                 annotations[idx].endPoint = CGPoint(x: newEnd.x + ox, y: newEnd.y + oy)
+                if let tp = translatedPoints, !tp.isEmpty {
+                    annotations[idx].points = tp.map { CGPoint(x: $0.x + ox, y: $0.y + oy) }
+                }
             }
             return
         }
@@ -353,6 +363,20 @@ final class VideoAnnotationViewModel {
         let start = clampToVideo(toImagePoint(value.startLocation, imageFrame: imageFrame))
         var end = clampToVideo(toImagePoint(value.location, imageFrame: imageFrame))
         guard let type = selectedTool.annotationType else { return }
+
+        // Brush: accumulate a freehand path point-by-point
+        if type == .brush {
+            if currentDrag?.type == .brush {
+                currentDrag?.points.append(end)
+                currentDrag?.endPoint = end
+            } else {
+                var a = Annotation(type: .brush, start: start, end: end, color: selectedColor, strokeWidth: strokeWidth)
+                a.points = [start, end]
+                currentDrag = a
+            }
+            return
+        }
+
         let isShift = NSEvent.modifierFlags.contains(.shift)
         if isShift {
             switch type {
@@ -380,7 +404,7 @@ final class VideoAnnotationViewModel {
                 let hitID = hitTest(viewPoint: value.startLocation, imageFrame: imageFrame)
                 if !isDoubleClick(on: hitID, imageFrame: imageFrame) { selectedAnnotationID = hitID }
             }
-            movingAnnotationID = nil; moveStartImagePoint = nil; moveOriginalStart = nil; moveOriginalEnd = nil
+            movingAnnotationID = nil; moveStartImagePoint = nil; moveOriginalStart = nil; moveOriginalEnd = nil; moveOriginalPoints = nil
             return
         }
         if selectedTool == .text {
@@ -399,6 +423,10 @@ final class VideoAnnotationViewModel {
             let hitID = hitTest(viewPoint: value.startLocation, imageFrame: imageFrame)
             if hitID != nil { selectedAnnotationID = hitID }
             return
+        }
+        if annotation.type == .brush {
+            if annotation.points.count > 1 { commitAnnotation(annotation) }
+            currentDrag = nil; return
         }
         let dx = abs(annotation.endPoint.x - annotation.startPoint.x)
         let dy = abs(annotation.endPoint.y - annotation.startPoint.y)
@@ -490,6 +518,12 @@ final class VideoAnnotationViewModel {
         case .line:
             var p = Path(); p.move(to: s); p.addLine(to: e)
             context.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lw, lineCap: .round))
+        case .brush:
+            guard a.points.count > 1 else { break }
+            var p = Path()
+            p.move(to: toViewPoint(a.points[0], imageFrame: imageFrame))
+            for pt in a.points.dropFirst() { p.addLine(to: toViewPoint(pt, imageFrame: imageFrame)) }
+            context.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
         case .arrow: break
         case .text:
             if !a.text.isEmpty {
@@ -552,6 +586,9 @@ final class VideoAnnotationViewModel {
             let headLen = a.strokeWidth * scale * arrowHeadMultiplier
             selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -headLen - pad, dy: -pad))
         case .line: selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
+        case .brush:
+            let vpts = a.points.map { toViewPoint($0, imageFrame: imageFrame) }
+            selectionPath = Path(pathBounds(vpts).insetBy(dx: -pad, dy: -pad))
         case .text:
             let tw = a.textWidth * scale; let th = a.estimatedTextHeight * scale
             selectionPath = Path(CGRect(x: s.x - 2, y: s.y - 2, width: tw + 4, height: th + 4))

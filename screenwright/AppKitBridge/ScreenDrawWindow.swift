@@ -310,6 +310,7 @@ struct ScreenDrawCanvasView: View {
         case .select:    ("cursorarrow", "Select")
         case .arrow:     ("arrow.up.right", "Arrow")
         case .line:      ("line.diagonal", "Line")
+        case .brush:     ("scribble.variable", "Brush")
         case .rectangle: ("rectangle", "Rectangle")
         case .ellipse:   ("circle", "Ellipse")
         case .blur:      ("eye.slash", "Blur")

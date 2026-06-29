@@ -14,6 +14,7 @@ enum AnnotationTool: Equatable {
     case select
     case arrow
     case line
+    case brush
     case rectangle
     case ellipse
     case blur
@@ -25,6 +26,7 @@ enum AnnotationTool: Equatable {
         case .select, .text, .crop: return nil
         case .arrow: return .arrow
         case .line: return .line
+        case .brush: return .brush
         case .rectangle: return .rectangle
         case .ellipse: return .ellipse
         case .blur: return .blur
@@ -35,6 +37,7 @@ enum AnnotationTool: Equatable {
 enum AnnotationType {
     case arrow
     case line
+    case brush
     case rectangle
     case ellipse
     case blur
@@ -50,6 +53,7 @@ struct Annotation: Identifiable {
     var strokeWidth: CGFloat
     var text: String
     var textWidth: CGFloat  // text box width in image-space pixels
+    var points: [CGPoint]   // freehand path in image-space (brush only)
     var timeStart: Double?  // nil = always visible (screenshot mode)
     var timeEnd: Double?    // nil = always visible (screenshot mode)
 
@@ -61,7 +65,10 @@ struct Annotation: Identifiable {
 
     var estimatedTextHeight: CGFloat { fontSize * 1.4 * textLineCount }
 
-    var boundingRect: CGRect { rectFromPoints(startPoint, endPoint) }
+    var boundingRect: CGRect {
+        if type == .brush, points.count > 1 { return pathBounds(points) }
+        return rectFromPoints(startPoint, endPoint)
+    }
 
     /// Whether this annotation is visible at the given time (always true for screenshot annotations)
     func isVisible(at time: Double?) -> Bool {
@@ -69,7 +76,7 @@ struct Annotation: Identifiable {
         return time >= ts && time <= te
     }
 
-    init(type: AnnotationType, start: CGPoint, end: CGPoint, color: Color = .red, strokeWidth: CGFloat = 2, text: String = "", textWidth: CGFloat = 200, timeStart: Double? = nil, timeEnd: Double? = nil) {
+    init(type: AnnotationType, start: CGPoint, end: CGPoint, color: Color = .red, strokeWidth: CGFloat = 2, text: String = "", textWidth: CGFloat = 200, points: [CGPoint] = [], timeStart: Double? = nil, timeEnd: Double? = nil) {
         self.id = UUID()
         self.type = type
         self.startPoint = start
@@ -78,6 +85,7 @@ struct Annotation: Identifiable {
         self.strokeWidth = strokeWidth
         self.text = text
         self.textWidth = textWidth
+        self.points = points
         self.timeStart = timeStart
         self.timeEnd = timeEnd
     }
@@ -86,4 +94,15 @@ struct Annotation: Identifiable {
 /// Builds a rect from two arbitrary corner points (handles any ordering)
 func rectFromPoints(_ a: CGPoint, _ b: CGPoint) -> CGRect {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+}
+
+/// Axis-aligned bounding box enclosing all points in a freehand path
+func pathBounds(_ points: [CGPoint]) -> CGRect {
+    guard let first = points.first else { return .zero }
+    var minX = first.x, minY = first.y, maxX = first.x, maxY = first.y
+    for p in points.dropFirst() {
+        minX = min(minX, p.x); minY = min(minY, p.y)
+        maxX = max(maxX, p.x); maxY = max(maxY, p.y)
+    }
+    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
 }

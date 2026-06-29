@@ -41,6 +41,7 @@ final class AnnotationViewModel {
     private var moveStartImagePoint: CGPoint?
     private var moveOriginalStart: CGPoint?
     private var moveOriginalEnd: CGPoint?
+    private var moveOriginalPoints: [CGPoint]?
     private var lastClickTime: Date = .distantPast
     private var lastClickAnnotationID: UUID?
 
@@ -205,6 +206,9 @@ final class AnnotationViewModel {
                 if (dx*dx)/(rx*rx) + (dy*dy)/(ry*ry) <= 1 { return a.id }
             case .arrow, .line:
                 if distToSeg(pt, a.startPoint, a.endPoint) < hp { return a.id }
+            case .brush:
+                guard a.points.count > 1 else { continue }
+                for i in 1..<a.points.count where distToSeg(pt, a.points[i-1], a.points[i]) < hp { return a.id }
             case .text:
                 guard !a.text.isEmpty else { continue }
                 let estH = a.estimatedTextHeight
@@ -247,6 +251,9 @@ final class AnnotationViewModel {
         switch a.type {
         case .arrow, .line:
             return [(.startPoint, s), (.endPoint, e)]
+        case .brush:
+            // Freehand strokes are move-only (no resize handles)
+            return []
         case .rectangle, .ellipse, .blur:
             let minX = min(s.x, e.x), minY = min(s.y, e.y)
             let maxX = max(s.x, e.x), maxY = max(s.y, e.y)
@@ -331,7 +338,7 @@ final class AnnotationViewModel {
             }
             project.annotations[idx].startPoint = CGPoint(x: newMinX, y: newMinY)
             project.annotations[idx].endPoint = CGPoint(x: newMaxX, y: newMaxY)
-        case .text: break
+        case .brush, .text: break
         }
     }
 
@@ -360,6 +367,7 @@ final class AnnotationViewModel {
                     moveStartImagePoint = toImagePoint(value.startLocation, imageFrame: imageFrame)
                     moveOriginalStart = project.annotations[idx].startPoint
                     moveOriginalEnd = project.annotations[idx].endPoint
+                    moveOriginalPoints = project.annotations[idx].points
                 }
             }
 
@@ -374,6 +382,9 @@ final class AnnotationViewModel {
                 let dx = imagePt.x - origin.x, dy = imagePt.y - origin.y
                 project.annotations[idx].startPoint = CGPoint(x: os.x + dx, y: os.y + dy)
                 project.annotations[idx].endPoint = CGPoint(x: oe.x + dx, y: oe.y + dy)
+                if let op = moveOriginalPoints, !op.isEmpty {
+                    project.annotations[idx].points = op.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+                }
             }
             return
         }
@@ -382,6 +393,19 @@ final class AnnotationViewModel {
         let start = toImagePoint(value.startLocation, imageFrame: imageFrame)
         var end = toImagePoint(value.location, imageFrame: imageFrame)
         guard let type = selectedTool.annotationType else { return }
+
+        // Brush: accumulate a freehand path point-by-point
+        if type == .brush {
+            if currentDrag?.type == .brush {
+                currentDrag?.points.append(end)
+                currentDrag?.endPoint = end
+            } else {
+                var a = Annotation(type: .brush, start: start, end: end, color: selectedColor, strokeWidth: strokeWidth)
+                a.points = [start, end]
+                currentDrag = a
+            }
+            return
+        }
 
         // Shift: constrain shapes
         let isShift = NSEvent.modifierFlags.contains(.shift)
@@ -419,7 +443,7 @@ final class AnnotationViewModel {
             } else if let mid = movingAnnotationID, project.annotations.first(where: { $0.id == mid })?.type == .blur {
                 rebuildMosaicCache(for: mid)
             }
-            movingAnnotationID = nil; moveStartImagePoint = nil; moveOriginalStart = nil; moveOriginalEnd = nil
+            movingAnnotationID = nil; moveStartImagePoint = nil; moveOriginalStart = nil; moveOriginalEnd = nil; moveOriginalPoints = nil
             return
         }
         if selectedTool == .text {
@@ -434,6 +458,10 @@ final class AnnotationViewModel {
             return
         }
         guard let annotation = currentDrag else { return }
+        if annotation.type == .brush {
+            if annotation.points.count > 1 { commitAnnotation(annotation) }
+            currentDrag = nil; return
+        }
         let dx = abs(annotation.endPoint.x - annotation.startPoint.x)
         let dy = abs(annotation.endPoint.y - annotation.startPoint.y)
         guard dx > 4 || dy > 4 else { currentDrag = nil; return }
@@ -528,6 +556,9 @@ final class AnnotationViewModel {
             selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -headLen - pad, dy: -pad))
         case .line:
             selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
+        case .brush:
+            let vpts = a.points.map { toViewPoint($0, imageFrame: imageFrame) }
+            selectionPath = Path(pathBounds(vpts).insetBy(dx: -pad, dy: -pad))
         case .text:
             let tw = a.textWidth * scale
             let th = a.estimatedTextHeight * scale
@@ -572,6 +603,12 @@ final class AnnotationViewModel {
         case .line:
             var p = Path(); p.move(to: s); p.addLine(to: e)
             context.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lw, lineCap: .round))
+        case .brush:
+            guard a.points.count > 1 else { break }
+            var p = Path()
+            p.move(to: toViewPoint(a.points[0], imageFrame: imageFrame))
+            for pt in a.points.dropFirst() { p.addLine(to: toViewPoint(pt, imageFrame: imageFrame)) }
+            context.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
         case .arrow: break // arrows routed to drawArrowWithShadow
         case .text:
             if !a.text.isEmpty {
@@ -646,7 +683,7 @@ final class AnnotationViewModel {
         for a in project.annotations {
             let aBounds: CGRect
             switch a.type {
-            case .rectangle, .ellipse, .blur:
+            case .rectangle, .ellipse, .blur, .brush:
                 aBounds = a.boundingRect.insetBy(dx: -a.strokeWidth - pad, dy: -a.strokeWidth - pad)
             case .arrow:
                 let headLen = a.strokeWidth * arrowHeadMultiplier
@@ -729,6 +766,12 @@ final class AnnotationViewModel {
             ctx.strokeEllipse(in: r)
         case .line:
             ctx.move(to: CGPoint(x: sx, y: sy)); ctx.addLine(to: CGPoint(x: ex, y: ey)); ctx.strokePath()
+        case .brush:
+            guard a.points.count > 1 else { break }
+            ctx.setLineJoin(.round)
+            ctx.move(to: CGPoint(x: a.points[0].x + offset.x, y: a.points[0].y + offset.y))
+            for pt in a.points.dropFirst() { ctx.addLine(to: CGPoint(x: pt.x + offset.x, y: pt.y + offset.y)) }
+            ctx.strokePath()
         case .arrow:
             let dx = ex-sx, dy = ey-sy; guard dx*dx+dy*dy > 0 else { break }
             let hl = a.strokeWidth * arrowHeadMultiplier
