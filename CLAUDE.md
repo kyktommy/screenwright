@@ -19,6 +19,7 @@ Open `screenwright.xcodeproj` in Xcode for full build/run/debug.
 - **AppKit bridges (`NSPanel`):** area selection overlay, recording HUD, draw-on-screen overlay.
 - **Capture/record:** ScreenCaptureKit (`SCStream`, `SCRecordingOutput`, `SCScreenshotManager`).
 - **Export:** `CGContext` + `NSBitmapImageRep` (images); `AVMutableComposition` + `AVAssetExportSession` (video).
+- **Sharing:** Cloudinary upload via `URLSession` + `CryptoKit` (signed POST, no SDK); credentials in Keychain, shared-asset manifest in `UserDefaults`. Still zero third-party packages.
 
 ## Features
 
@@ -29,6 +30,7 @@ Open `screenwright.xcodeproj` in Xcode for full build/run/debug.
 - **Draw on Screen** — full-screen overlay to draw on the live desktop; Esc toggles draw ↔ click-through, double-Esc exits.
 - **Export** — images (JPEG/PNG, 1–3×, dynamic bounds that include overflow marks); video (MP4/MOV, quality presets, crop + annotations + text baked in).
 - **File opening** — Dock drag, `onOpenURL`, and Pick panels; extension-routed to canvas or editor.
+- **Cloudinary sharing** — share button on the canvas/editor uploads the WYSIWYG asset and copies the link; a **Share** tool (launcher → Tools) drops-to-upload arbitrary files (auto-copies the link); Settings → Sharing verifies credentials, browses all shared assets in a grid, and deletes every one **in one click** (by tag).
 
 ## Pitfalls
 
@@ -48,6 +50,13 @@ These are the non-obvious rules that, if broken, cause real bugs — most are sc
 - **Video annotation list is reversed from the array** (top of list = frontmost). New annotations append to the array = appear on top.
 - **Draw-on-screen mode/key-window dance:** in draw mode the canvas panel is key (captures pointer + Esc); in normal mode it's click-through and the toolbar panel becomes key. Don't collapse these — the whole feature depends on which window owns the click.
 - **AppKit→SwiftUI file opening goes through `NotificationCenter`** because the app delegate can't reach `@Environment(\.openWindow)`.
+- **Cloudinary needs the `com.apple.security.network.client` entitlement.** The app is sandboxed; without it every `URLSession` call fails silently. New scars from this feature:
+  - **Every upload is tagged + foldered `screenwright`** — that tag *is* the delete mechanism. Stop-sharing deletes by tag (image + video resource types), so it catches assets the local manifest never saw. Never drop the tag.
+  - **Signed-upload signature** = SHA1 of the signed params sorted alphabetically and joined `k=v&…`, with the API secret appended. Sign only `folder`, `tags`, `timestamp` — not `file`/`api_key`. Get the sort or the param set wrong and Cloudinary rejects with a 401.
+  - **Secrets in Keychain, never UserDefaults.** Only the non-secret manifest (public IDs + URLs) goes in UserDefaults.
+  - **The `Settings` scene has no `appState` environment**, so sharing state is the `CloudinaryManager.shared` singleton, not an `@Environment` object.
+  - **Drag-export is eager for images, lazy for video.** Images generate the file up front and drag via `NSItemProvider(contentsOf:)` so they drop into *any* app (Chrome, WhatsApp); video stays lazy (`registerFileRepresentation`) so the slow export doesn't freeze the drag.
+- **Temp files are purged at launch** (`purgeTempFiles()` in the app delegate). Drag-export and upload write to the sandbox temp dir and never self-clean; clearing on launch is safe because no projects are open yet.
 
 ## UX Direction
 
@@ -61,5 +70,6 @@ The throughline: **capture is frequent and low-deliberation; markup is deliberat
 - **One consistent "active" signal everywhere** — accent-filled shape + white glyph + morphing glass — for every tool, segment, and picker. Monospaced numerics for any live-updating value so digits don't jitter.
 - **Mode clarity when clicks are ambiguous.** Draw-on-screen color-codes its border (accent = drawing/armed, green = passive/click-through) and hides controls you can't use in the current mode.
 - **Destructive actions are reversible.** Clear-all confirms and is undoable; the only deliberate one-way action is committed blur (by design — it's redaction).
+- **Sharing is one gesture, and reversible in bulk.** Drop into the Share tool → upload → link auto-copied (toast confirms). Sharing is opt-in (credentials required) and fully revocable: one "Delete All" removes everything Screenwright ever uploaded.
 - **Match the platform.** Filenames in the system save panel, `Alternate` file-handler rank (a utility, not a Preview replacement), immediate theme/visibility changes, 4pt spacing grid.
 - **Styling lives in code, intent lives in [SPEC.md](SPEC.md).** When changing UI, preserve the *pattern* (glass treatment, selection signal, grid) rather than inventing one-off colors.

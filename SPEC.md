@@ -17,7 +17,7 @@ The launcher is a single compact window (520pt wide) presented from the menu bar
 - Three sections, each with a hand-drawn-style highlighted title: **Screenshot** (yellow), **Video** (orange), **Tools** (green).
 - Screenshot and Video are each a **segmented row of 4 cells** divided by hairlines: `Area · Full/Screens · Window · Pick`.
 - The second cell is **Screens** (multi-display picker) when more than one display is connected, otherwise **Full** (capture the main display directly). Re-evaluated live on display change.
-- Tools section holds a single **Draw** cell occupying the first quarter, with three empty cells keeping the same 4-column rhythm as the rows above.
+- Tools section holds **Draw** and **Share** cells (Share opens the Cloudinary drop-to-upload window), with the remaining cells empty to keep the same 4-column rhythm as the rows above.
 - Footer: **Settings** (left) and **Close** (right), both glass buttons.
 - **Esc** closes the launcher.
 
@@ -236,6 +236,22 @@ A `VSplitView`: preview + transport on top (canvas ≈ 75% of window height, min
 
 ---
 
+## Sharing (Cloudinary)
+
+Upload images/videos to Cloudinary for a shareable link, with one-click bulk revocation. Apple frameworks only — `URLSession` + `CryptoKit`, no SDK.
+
+**Rules**
+- **Credentials** (cloud name, API key, API secret) are entered in Settings → Sharing and stored in the **Keychain** (never UserDefaults). "Verify & Save" pings the Admin API (`/ping`) and only persists keys that authenticate.
+- **Upload** is a signed multipart POST to `…/{image|video}/upload`. The signature is `SHA1(<signed params sorted "k=v" joined by &> + api_secret)`; signed params are `folder`, `tags`, `timestamp` only. Every asset is foldered **and** tagged `screenwright`.
+- **Share points:** (1) a share button beside the export icon on the annotation canvas and video editor — uploads the WYSIWYG-baked asset; (2) a **Share** tool window (launcher → Tools) — drop or pick arbitrary files. Both copy the resulting link to the clipboard and confirm with a toast; the Share tool auto-copies on upload success.
+- **Browse / revoke:** Settings → Sharing → **Browse All** opens a lazy thumbnail grid (`LazyVGrid` + `AsyncImage`, Cloudinary on-the-fly thumbnail transforms; videos show a JPEG poster) fetched live by tag. Per-tile copy-link + download. **Delete All** (red, prominent) deletes every tagged image and video via the Admin delete-by-tag API, then clears the local manifest.
+- A non-secret **manifest** (public IDs + URLs) is kept in UserDefaults for the count shown in Settings; the grid and delete operate by tag (authoritative), not the manifest.
+
+**Why**
+- The tag is the load-bearing idea: it's both the organizing mark and the deletion key, so "stop sharing" can remove everything the tool ever uploaded — including assets a fresh install's manifest never recorded — without tracking them locally. Signing client-side (rather than an unsigned preset) is what makes in-app deletion possible at all, since delete needs the secret; keeping that secret in the Keychain is the cost. Auto-copy + toast collapses share to a single gesture, matching the app's "commit on the gesture" throughline.
+
+---
+
 ## Draw on Screen
 
 A full-screen annotation overlay for drawing directly on the live desktop (presentations, callouts). Entered from the launcher's **Draw** tool (multi-display → screen picker first) or a global shortcut.
@@ -269,12 +285,13 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 
 ## Settings
 
-A tabbed window (~450×340), persisted via `@AppStorage`.
+A tabbed window (~450×420), persisted via `@AppStorage` (except Cloudinary credentials, which live in the Keychain).
 
 **Rules**
 - **General:** Theme (System/Light/Dark, applied globally via `NSApp.appearance`, immediate); Display mode (Dock + Menu Bar toggles, at least one must stay on); global activation shortcut (default Cmd+Shift+S, ≥1 modifier required).
 - **Image:** default format (JPEG/PNG); JPEG quality slider (only when JPEG); mozjpeg indicator.
 - **Video:** recording (frame rate 30/60, codec H.264/HEVC, show cursor); export defaults (format, quality).
+- **Sharing:** Cloudinary credentials (cloud name, API key, secret) with a verify-on-save ping; a "Shared Files" section with **Browse All** (gallery) and a red **Delete All** (revoke-by-tag). See [Sharing (Cloudinary)](#sharing-cloudinary).
 
 **Why**
 - Theme and dock/menu-bar visibility apply immediately and globally because a settings change the user can't see take effect feels broken. Forcing at least one of Dock/Menu Bar on prevents the user from making the app unreachable. Recording/export defaults live in Settings so the per-capture flow stays one-click — you configure once, then capture without dialogs.
@@ -301,7 +318,8 @@ This section is intentionally about *patterns and intent*, not color values.
 - **State:** `@Observable` (Observation, not Combine). `AppState` (app-wide, projects keyed by UUID), `AnnotationViewModel` (per canvas — tools, annotations, undo/redo, mosaic, hit-testing, coordinate mapping, CG export), `VideoEditorViewModel` (player/trim/crop), `VideoAnnotationViewModel` (time-filtered annotations clamped to video bounds).
 - **Capture/export:** ScreenCaptureKit for capture/record; `CGContext`+`NSBitmapImageRep` for image export; `AVMutableComposition`+`AVAssetExportSession` for video.
 - **AppKit bridges:** `NSPanel` for area selection, recording HUD, and the draw-on-screen overlay — anything that must float above all windows without stealing focus.
-- **Windows:** UUID-keyed `WindowGroup`s; multiple editors coexist; `NotificationCenter` bridges the AppKit file-open delegate to SwiftUI's `openWindow`.
+- **Windows:** UUID-keyed `WindowGroup`s; multiple editors coexist; `NotificationCenter` bridges the AppKit file-open delegate to SwiftUI's `openWindow`. Sharing adds two singleton `Window`s (Share-to-Cloudinary, Shared-Files gallery).
+- **Sharing:** `CloudinaryService` (actor — stateless signed upload / list / delete-by-tag) + `CloudinaryManager` (`@Observable` singleton — Keychain credentials, UserDefaults manifest, the bridge for views since the `Settings` scene has no `appState` environment) + a `Keychain` generic-password helper.
 
 ### Key decisions (the load-bearing ones)
 
@@ -314,9 +332,11 @@ This section is intentionally about *patterns and intent*, not color values.
 7. **Mosaic cache** — pre-computed block colors so blur costs no per-frame CGContext.
 8. **`.drawingGroup()` Canvas** — GPU-backed, smooth with many annotations.
 9. **Stable drag-to-reorder** — visual offset + single mutation on drop avoids the oscillation bug.
-10. **Zero external packages** — Apple frameworks cover all of capture, render, and export.
+10. **Zero external packages** — Apple frameworks cover all of capture, render, and export (Cloudinary too: `URLSession` + `CryptoKit`, no SDK).
+11. **Tag-based sharing** — every Cloudinary upload is tagged `screenwright`; that tag is both the organizer and the one-click delete key, so "stop sharing" needs no local bookkeeping to be complete.
 
 ### Sandbox & entitlements
 
-- App sandbox **on**. `ENABLE_USER_SELECTED_FILES = readwrite` for save/open panels.
+- App sandbox **on**. `ENABLE_USER_SELECTED_FILES = readwrite` for save/open panels. `com.apple.security.network.client` for Cloudinary (without it every `URLSession` call fails silently).
 - `NSScreenCaptureUsageDescription` present; `CGRequestScreenCaptureAccess()` called at launch. Debug builds reset TCC (`tccutil reset ScreenCapture`) so the prompt reappears after a clean build.
+- Cloudinary credentials are stored in the **Keychain**; leftover export/upload temp files are purged at launch.
