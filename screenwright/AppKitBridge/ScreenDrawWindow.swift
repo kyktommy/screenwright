@@ -50,6 +50,18 @@ final class ScreenDrawController {
         vm.selectedTool = .arrow
         viewModel = vm
 
+        // The canvas is transparent, so the Mosaic tool has no pixels to redact.
+        // Capture the live desktop (our own windows are excluded by the capture
+        // filter) and use it as the mosaic source, normalized to the screen's
+        // point size so annotation (image-space) coordinates stay 1:1.
+        let displayID = screen.displayID
+        let pointSize = screen.frame.size
+        Task { @MainActor in
+            guard let shot = try? await ScreenCaptureService().captureDisplay(displayID),
+                  let normalized = Self.normalizedImage(shot, size: pointSize) else { return }
+            vm.project.image = normalized
+        }
+
         // Menu-bar / notch height — keep UI clear of the top notch.
         let topInset = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
 
@@ -165,6 +177,19 @@ final class ScreenDrawController {
                 return event
             }
         }
+    }
+
+    /// Redraws a captured screenshot to an exact point-size bitmap so it matches
+    /// the transparent placeholder's dimensions (keeps image-space == screen points).
+    private static func normalizedImage(_ image: CGImage, size: CGSize) -> CGImage? {
+        let w = max(1, Int(size.width)), h = max(1, Int(size.height))
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: cs,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
     }
 
     /// A fully transparent image used only to give the view model a screen-sized
@@ -332,7 +357,7 @@ struct ScreenDrawCanvasView: View {
         case .brush:     ("scribble.variable", "Brush")
         case .rectangle: ("rectangle", "Rectangle")
         case .ellipse:   ("circle", "Ellipse")
-        case .blur:      ("eye.slash", "Blur")
+        case .blur:      ("checkerboard.rectangle", "Mosaic")
         case .text:      ("textformat", "Text")
         case .crop:      ("crop", "Crop")
         }
@@ -358,7 +383,6 @@ struct ScreenDrawToolbarView: View {
             onClear: { viewModel.clearAll() },
             // Picking a tool (not color/exit) jumps straight back to draw mode.
             onToolChange: { viewModel.commitText(); onReturnToDraw() },
-            hideBlur: true,
             floating: true,
             // Toolbar only appears while drawing is paused — don't mark a tool armed.
             highlightSelectedTool: false

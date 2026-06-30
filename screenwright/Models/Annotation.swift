@@ -56,6 +56,7 @@ struct Annotation: Identifiable {
     var points: [CGPoint]   // freehand path in image-space (brush only)
     var timeStart: Double?  // nil = always visible (screenshot mode)
     var timeEnd: Double?    // nil = always visible (screenshot mode)
+    var mosaicTime: Double? // video mosaic: timeline second the redacted frame is sampled from
 
     var fontSize: CGFloat { max(28, strokeWidth * 4) }
 
@@ -76,7 +77,7 @@ struct Annotation: Identifiable {
         return time >= ts && time <= te
     }
 
-    init(type: AnnotationType, start: CGPoint, end: CGPoint, color: Color = .red, strokeWidth: CGFloat = 2, text: String = "", textWidth: CGFloat = 200, points: [CGPoint] = [], timeStart: Double? = nil, timeEnd: Double? = nil) {
+    init(type: AnnotationType, start: CGPoint, end: CGPoint, color: Color = .red, strokeWidth: CGFloat = 2, text: String = "", textWidth: CGFloat = 200, points: [CGPoint] = [], timeStart: Double? = nil, timeEnd: Double? = nil, mosaicTime: Double? = nil) {
         self.id = UUID()
         self.type = type
         self.startPoint = start
@@ -88,6 +89,7 @@ struct Annotation: Identifiable {
         self.points = points
         self.timeStart = timeStart
         self.timeEnd = timeEnd
+        self.mosaicTime = mosaicTime
     }
 }
 

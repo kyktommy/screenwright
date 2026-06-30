@@ -34,6 +34,13 @@ actor ExportService {
         let duration = try await asset.load(.duration)
         let totalSeconds = CMTimeGetSeconds(duration)
 
+        // Frame source for baking the Mosaic tool's redaction (oriented to the
+        // original video; sampled per blur annotation at its mosaicTime).
+        let frameGenerator = AVAssetImageGenerator(asset: asset)
+        frameGenerator.appliesPreferredTrackTransform = true
+        frameGenerator.requestedTimeToleranceBefore = .zero
+        frameGenerator.requestedTimeToleranceAfter = .zero
+
         let composition = AVMutableComposition()
         guard let compVideoTrack = composition.addMutableTrack(
             withMediaType: .video,
@@ -77,7 +84,8 @@ actor ExportService {
             annotations: project.annotations,
             trimStart: startClamped,
             cropRect: project.cropRect,
-            originalVideoSize: origVideoSize
+            originalVideoSize: origVideoSize,
+            frameGenerator: frameGenerator
         )
 
         let fileType: AVFileType = format == .mov ? .mov : .mp4
@@ -112,7 +120,8 @@ actor ExportService {
         annotations: [Annotation],
         trimStart: Double,
         cropRect: CGRect?,
-        originalVideoSize: CGSize? = nil
+        originalVideoSize: CGSize? = nil,
+        frameGenerator: AVAssetImageGenerator? = nil
     ) async throws -> AVMutableVideoComposition {
         let videoComposition = try await AVMutableVideoComposition.videoComposition(
             withPropertiesOf: composition
@@ -181,7 +190,19 @@ actor ExportService {
             adjusted.startPoint = CGPoint(x: annotation.startPoint.x - cropPixelOrigin.x, y: annotation.startPoint.y - cropPixelOrigin.y)
             adjusted.endPoint = CGPoint(x: annotation.endPoint.x - cropPixelOrigin.x, y: annotation.endPoint.y - cropPixelOrigin.y)
 
-            let layer = makeAnnotationLayer(adjusted, videoSize: videoSize)
+            // Bake the Mosaic tool: sample the source frame at the annotation's
+            // mosaicTime and pixelate the redacted region (original coordinates).
+            var mosaicContent: CGImage? = nil
+            if annotation.type == .blur, let gen = frameGenerator {
+                let t = annotation.mosaicTime ?? ts
+                let cm = CMTime(seconds: t, preferredTimescale: 600)
+                if let frame = try? await gen.image(at: cm).image {
+                    mosaicContent = makeMosaicImage(from: frame, rect: annotation.boundingRect,
+                                                    blockSize: max(8, annotation.strokeWidth * 2))
+                }
+            }
+
+            let layer = makeAnnotationLayer(adjusted, videoSize: videoSize, mosaicContent: mosaicContent)
             addVisibilityAnimation(to: layer, start: max(0, adjustedStart), end: min(exportDuration, adjustedEnd), duration: exportDuration)
             parentLayer.addSublayer(layer)
         }
@@ -235,7 +256,7 @@ actor ExportService {
 
     // MARK: - Annotation Layer Creation
 
-    private func makeAnnotationLayer(_ a: Annotation, videoSize: CGSize) -> CALayer {
+    private func makeAnnotationLayer(_ a: Annotation, videoSize: CGSize, mosaicContent: CGImage? = nil) -> CALayer {
         let h = videoSize.height
 
         switch a.type {
@@ -250,7 +271,7 @@ actor ExportService {
         case .ellipse:
             return makeEllipseLayer(a, videoHeight: h)
         case .blur:
-            return makeBlurLayer(a, videoHeight: h)
+            return makeBlurLayer(a, videoHeight: h, content: mosaicContent)
         case .text:
             return makeTextAnnotationLayer(a, videoHeight: h)
         }
@@ -375,11 +396,18 @@ actor ExportService {
         return layer
     }
 
-    private func makeBlurLayer(_ a: Annotation, videoHeight: CGFloat) -> CALayer {
+    private func makeBlurLayer(_ a: Annotation, videoHeight: CGFloat, content: CGImage?) -> CALayer {
         let rect = flippedRect(a.boundingRect, h: videoHeight)
         let layer = CALayer()
         layer.frame = rect
-        layer.backgroundColor = CGColor(gray: 0.5, alpha: 0.6)
+        if let content {
+            layer.contents = content
+            layer.contentsGravity = .resize
+            layer.masksToBounds = true
+        } else {
+            // Frame sampling unavailable — fall back to an opaque cover (still redacts).
+            layer.backgroundColor = CGColor(gray: 0.5, alpha: 1.0)
+        }
         return layer
     }
 

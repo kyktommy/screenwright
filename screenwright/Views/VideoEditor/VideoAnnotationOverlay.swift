@@ -57,6 +57,12 @@ final class VideoAnnotationViewModel {
     /// Incremented on every mutation to force Canvas redraws.
     var drawVersion: Int = 0
 
+    /// Samples the video frame (oriented to `videoSize`, top-left origin) at a
+    /// timeline second. Set by the editor view, which owns the asset/player.
+    @ObservationIgnored var frameProvider: ((Double) async -> CGImage?)?
+    /// Pixelated redaction patch per blur annotation, sampled from its frame.
+    @ObservationIgnored private var mosaicImages: [UUID: CGImage] = [:]
+
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
@@ -86,6 +92,7 @@ final class VideoAnnotationViewModel {
         guard !undoStack.isEmpty else { return }
         redoStack.append(annotations)
         annotations = undoStack.removeLast()
+        regenerateAllMosaics()
     }
 
     func redo() {
@@ -93,6 +100,32 @@ final class VideoAnnotationViewModel {
         undoStack.append(annotations)
         if undoStack.count > 50 { undoStack.removeFirst() }
         annotations = redoStack.removeLast()
+        regenerateAllMosaics()
+    }
+
+    // MARK: - Mosaic (video redaction)
+
+    func mosaicImage(for id: UUID) -> CGImage? { mosaicImages[id] }
+
+    /// Rebuild one blur annotation's pixelated patch from its sampled frame.
+    func regenerateMosaic(for id: UUID) {
+        guard let a = annotations.first(where: { $0.id == id }), a.type == .blur,
+              let provider = frameProvider else { return }
+        let rect = a.boundingRect
+        let bs = max(8, a.strokeWidth * 2)
+        let time = a.mosaicTime ?? a.timeStart ?? 0
+        Task { @MainActor in
+            guard let frame = await provider(time),
+                  let img = makeMosaicImage(from: frame, rect: rect, blockSize: bs) else { return }
+            mosaicImages[id] = img
+            drawVersion &+= 1
+        }
+    }
+
+    /// Rebuild every blur patch — after undo/redo or when the frame source appears.
+    func regenerateAllMosaics() {
+        mosaicImages.removeAll()
+        for a in annotations where a.type == .blur { regenerateMosaic(for: a.id) }
     }
 
     private func pushUndo() {
@@ -105,6 +138,7 @@ final class VideoAnnotationViewModel {
         guard let id = selectedAnnotationID else { return }
         pushUndo()
         annotations.removeAll { $0.id == id }
+        mosaicImages.removeValue(forKey: id)
         selectedAnnotationID = nil
     }
 
@@ -112,6 +146,7 @@ final class VideoAnnotationViewModel {
         guard !annotations.isEmpty else { return }
         pushUndo()
         annotations.removeAll()
+        mosaicImages.removeAll()
         selectedAnnotationID = nil
     }
 
@@ -122,8 +157,10 @@ final class VideoAnnotationViewModel {
         if !a.points.isEmpty { a.points = a.points.map { clampToVideo($0) } }
         a.timeStart = 0
         a.timeEnd = duration  // default to full timeline
+        if a.type == .blur { a.mosaicTime = currentTime }
         pushUndo()
         annotations.append(a)
+        if a.type == .blur { regenerateMosaic(for: a.id) }
     }
 
     // MARK: - Text editing
@@ -398,11 +435,15 @@ final class VideoAnnotationViewModel {
 
     func handleDragEnded(_ value: DragGesture.Value, imageFrame: CGRect) {
         if selectedTool == .select {
-            if resizingAnnotationID != nil {
+            if let rid = resizingAnnotationID {
+                if annotations.first(where: { $0.id == rid })?.type == .blur { regenerateMosaic(for: rid) }
                 resizingAnnotationID = nil; activeResizeHandle = nil; resizeOriginalStart = nil; resizeOriginalEnd = nil
             } else if movingAnnotationID == nil {
                 let hitID = hitTest(viewPoint: value.startLocation, imageFrame: imageFrame)
                 if !isDoubleClick(on: hitID, imageFrame: imageFrame) { selectedAnnotationID = hitID }
+            }
+            if let mid = movingAnnotationID, annotations.first(where: { $0.id == mid })?.type == .blur {
+                regenerateMosaic(for: mid)
             }
             movingAnnotationID = nil; moveStartImagePoint = nil; moveOriginalStart = nil; moveOriginalEnd = nil; moveOriginalPoints = nil
             return
@@ -533,8 +574,12 @@ final class VideoAnnotationViewModel {
                 context.draw(resolved, in: CGRect(x: s.x, y: s.y, width: tw, height: .greatestFiniteMagnitude))
             }
         case .blur:
-            // Simple semi-transparent overlay for blur in video mode (no pixel sampling)
-            context.fill(Path(r), with: .color(Color.gray.opacity(0.6 * opacity)))
+            if let img = mosaicImages[a.id] {
+                context.draw(Image(decorative: img, scale: 1), in: r)
+            } else {
+                // Frame not sampled yet — opaque cover so nothing leaks meanwhile.
+                context.fill(Path(r), with: .color(Color.gray.opacity(0.6 * opacity)))
+            }
         }
     }
 

@@ -99,7 +99,10 @@ final class AnnotationViewModel {
     // MARK: - Mosaic cache (opaque block colors)
 
     private func cacheMosaic(for annotation: Annotation) {
-        let imgRect = annotation.boundingRect
+        // Clamp to the image: area dragged past the artboard has no content to
+        // pixelate, so the mosaic only covers the in-bounds region — and isn't
+        // stretched (enlarged) to fill an oversized rect.
+        let imgRect = annotation.boundingRect.intersection(CGRect(origin: .zero, size: project.imageSize))
         guard imgRect.width > 2, imgRect.height > 2,
               let cropped = project.image.cropping(to: imgRect) else { return }
 

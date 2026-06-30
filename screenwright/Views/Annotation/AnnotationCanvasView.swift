@@ -450,7 +450,7 @@ struct AnnotationToolbarView<ExportContent: View>: View {
                 toolButton(.brush,     icon: "scribble.variable")
                 toolButton(.rectangle, icon: "rectangle")
                 toolButton(.ellipse,   icon: "circle")
-                if !hideBlur { toolButton(.blur, icon: "eye.slash") }
+                if !hideBlur { toolButton(.blur, icon: "checkerboard.rectangle") }
                 toolButton(.text,      icon: "textformat")
                 if showCrop, let cropBinding = isCropActive {
                     let isActive = cropBinding.wrappedValue

@@ -157,7 +157,6 @@ struct VideoEditorView: View {
                         onClear: { showClearConfirm = true },
                         onToolChange: { annotationVM.commitText() },
                         showCrop: true,
-                        hideBlur: true,
                         isCropActive: Binding(
                             get: { isCropActive },
                             set: { newValue in
@@ -379,6 +378,18 @@ struct VideoEditorView: View {
             if viewModel.videoSize.width > 0 {
                 annotationVM.videoSize = viewModel.videoSize
             }
+            // Frame source for the Mosaic tool — samples the underlying video
+            // (oriented to videoSize) so the redaction shows real pixelated
+            // content on canvas, matching what export bakes in.
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: viewModel.project.fileURL))
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            annotationVM.frameProvider = { time in
+                let cm = CMTime(seconds: time, preferredTimescale: 600)
+                return try? await generator.image(at: cm).image
+            }
+            annotationVM.regenerateAllMosaics()
         }
         .onChange(of: viewModel.currentTime) { _, newTime in
             annotationVM.currentTime = newTime
