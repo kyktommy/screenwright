@@ -276,67 +276,37 @@ struct LauncherView: View {
 
     // MARK: - Video recording
 
-    @State private var recordingService = VideoRecordingService()
-    @State private var hudController = RecordingHUDController()
-
+    /// Arms a recording via the shared coordinator, which shows the HUD + menu-bar
+    /// control in their "ready" state; capture begins after the user presses Start
+    /// and the 3-2-1 countdown runs.
     private func startVideoRecording(source: VideoSource) {
-        var state = RecordingState()
-        if case .area(let selection) = source { state.recordingRect = selection.rect }
-        appState.recordingState = state
+        let rect: CGRect? = { if case .area(let selection) = source { return selection.rect } else { return nil } }()
 
-        hudController.show(
-            appState: appState,
-            onStop: { stopVideoRecording() },
-            onPause: { togglePauseRecording() }
-        )
-
-        Task {
-            do {
-                recordingService.onFinished = { [self] url in
-                    guard let url else { return }
-                    Task {
-                        let asset = AVURLAsset(url: url)
-                        if let dur = try? await asset.load(.duration) {
-                            let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
-                            self.appState.addVideoProject(project)
-                            openEditorOnActiveSpace(matching: "videoEditor") {
-                                self.openWindow(id: "videoEditor", value: project.id)
-                            }
+        RecordingCoordinator.shared.arm(
+            rect: rect,
+            begin: {
+                let service = RecordingCoordinator.shared.recordingService
+                switch source {
+                case .fullscreen:          try await service.startFullscreenRecording()
+                case .window(let window):  try await service.startWindowRecording(window)
+                case .area(let selection): try await service.startAreaRecording(rect: selection.rect, displayID: selection.displayID)
+                }
+            },
+            onFinished: { url in
+                // Keep the launcher behind so focus lands on the editor when it opens.
+                showLauncherWindow(bringToFront: false)
+                Task {
+                    let asset = AVURLAsset(url: url)
+                    if let dur = try? await asset.load(.duration) {
+                        let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
+                        appState.addVideoProject(project)
+                        openEditorOnActiveSpace(matching: "videoEditor") {
+                            openWindow(id: "videoEditor", value: project.id)
                         }
                     }
                 }
-                recordingService.onError = { [self] error in
-                    self.appState.recordingState = nil
-                    self.hudController.hide()
-                    self.showLauncherWindow()
-                    self.showCaptureError(error)
-                }
-
-                switch source {
-                case .fullscreen:          try await recordingService.startFullscreenRecording()
-                case .window(let window):  try await recordingService.startWindowRecording(window)
-                case .area(let selection):  try await recordingService.startAreaRecording(rect: selection.rect, displayID: selection.displayID)
-                }
-            } catch {
-                appState.recordingState = nil
-                hudController.hide()
-                showLauncherWindow()
-                showCaptureError(error)
             }
-        }
-    }
-
-    private func stopVideoRecording() {
-        appState.recordingState = nil
-        hudController.hide()
-        // The editor opens asynchronously via recordingService.onFinished; keep
-        // the launcher behind so focus lands on the editor when it arrives.
-        showLauncherWindow(bringToFront: false)
-        Task { try? await recordingService.stopRecording() }
-    }
-
-    private func togglePauseRecording() {
-        appState.recordingState?.isPaused.toggle()
+        )
     }
 
     private func openAreaSelectionForVideo() {

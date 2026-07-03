@@ -16,6 +16,7 @@ struct screenwrightApp: App {
                 }
                 .onAppear {
                     appDelegate.appState = appState
+                    RecordingCoordinator.shared.appState = appState
                     appDelegate.setupMenuBar(appState: appState)
                     // Detach the launcher from the desktop it first opened on, so
                     // it can never anchor a capture (or the user) back to that Space.
@@ -271,6 +272,7 @@ final class MenuBarController: NSObject {
         )
 
         createStatusItem()
+        observeRecording()
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(dismissPopover),
@@ -280,12 +282,60 @@ final class MenuBarController: NSObject {
 
     private func createStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem?.button {
+        statusItem?.button?.target = self
+        updateStatusItem()
+    }
+
+    /// Re-arm observation of the recording phase so the menu-bar item stays in sync
+    /// with the HUD: idle → Start (armed) → countdown → Stop (recording), and back
+    /// to idle when the session clears.
+    private func observeRecording() {
+        withObservationTracking {
+            _ = appState.recordingState?.phase
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.updateStatusItem()
+                self?.observeRecording()
+            }
+        }
+    }
+
+    /// Reflects the current recording phase on the status-item button. Keys off the
+    /// phase (never `isRecording`, which is always true) so the button reverts to the
+    /// plain app icon the moment `recordingState` becomes nil.
+    private func updateStatusItem() {
+        guard let button = statusItem?.button else { return }
+
+        switch appState.recordingState?.phase {
+        case nil:
             let icon = NSImage(named: "MenuBarIcon") ?? NSImage(systemSymbolName: "rectangle.dashed", accessibilityDescription: "Screenwright")
             icon?.isTemplate = true
             button.image = icon
+            button.title = ""
+            button.contentTintColor = nil
             button.action = #selector(togglePopover)
-            button.target = self
+
+        case .armed:
+            let icon = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Start recording")
+            icon?.isTemplate = true
+            button.image = icon
+            button.title = ""
+            button.contentTintColor = .systemRed
+            button.action = #selector(startRecording)
+
+        case .countdown(let n):
+            button.image = nil
+            button.title = "\(n)"
+            button.contentTintColor = .systemRed
+            button.action = #selector(stopRecording)
+
+        case .recording, .paused:
+            let icon = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop recording")
+            icon?.isTemplate = true
+            button.image = icon
+            button.title = ""
+            button.contentTintColor = .systemRed
+            button.action = #selector(stopRecording)
         }
     }
 
@@ -297,6 +347,16 @@ final class MenuBarController: NSObject {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
+    }
+
+    // Status-item actions run on the main thread, so it's safe to hop onto the
+    // coordinator's main-actor isolation synchronously.
+    @objc private func startRecording() {
+        MainActor.assumeIsolated { RecordingCoordinator.shared.start() }
+    }
+
+    @objc private func stopRecording() {
+        MainActor.assumeIsolated { RecordingCoordinator.shared.stop() }
     }
 
     @objc private func togglePopover() {

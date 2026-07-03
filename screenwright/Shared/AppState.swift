@@ -44,10 +44,23 @@ enum AppMode: Equatable {
     }
 }
 
+/// Lifecycle of a recording session. A session is *armed* the moment a source is
+/// chosen; the user then presses Start (in the HUD or menu bar) to run the 3-2-1
+/// countdown before capture actually begins.
+enum RecordingPhase: Equatable {
+    case armed              // source picked, waiting for Start
+    case countdown(Int)     // 3 → 2 → 1 before capture
+    case recording
+    case paused
+}
+
 struct RecordingState {
-    var isRecording: Bool = true
-    var isPaused: Bool = false
+    var phase: RecordingPhase = .armed
     var elapsedSeconds: Double = 0
     var outputURL: URL? = nil
     var recordingRect: CGRect? = nil  // nil = fullscreen, else the selected area in screen coords
+
+    var isRecording: Bool { phase == .recording }
+    var isPaused: Bool { phase == .paused }
+    var isCounting: Bool { if case .countdown = phase { return true } else { return false } }
 }

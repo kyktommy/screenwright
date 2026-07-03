@@ -7,7 +7,7 @@ final class RecordingHUDController {
     private var timerTask: Task<Void, Never>?
     private var overlayWindow: RecordingOverlayWindow?
 
-    func show(appState: AppState, onStop: @escaping () -> Void, onPause: @escaping () -> Void) {
+    func show(appState: AppState, onStart: @escaping () -> Void, onStop: @escaping () -> Void, onPause: @escaping () -> Void) {
         overlayWindow = RecordingOverlayWindow.show(rect: appState.recordingState?.recordingRect)
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let panelWidth: CGFloat = 280
@@ -21,14 +21,16 @@ final class RecordingHUDController {
             backing: .buffered,
             defer: false
         )
-        panel.level = .floating
+        // Sit above the recording overlay's scrim (.screenSaver - 1) so the toolbox
+        // stays fully bright and readable while the rest of the screen is dimmed.
+        panel.level = .screenSaver
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let hostingView = NSHostingView(rootView: RecordingHUDBinding(appState: appState, onStop: onStop, onPause: onPause))
+        let hostingView = NSHostingView(rootView: RecordingHUDBinding(appState: appState, onStart: onStart, onStop: onStop, onPause: onPause))
         panel.contentView = hostingView
 
         panel.orderFront(nil)
@@ -52,7 +54,7 @@ final class RecordingHUDController {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { break }
-                if appState.recordingState?.isRecording == true && appState.recordingState?.isPaused == false {
+                if appState.recordingState?.phase == .recording {
                     appState.recordingState?.elapsedSeconds += 1
                 }
             }
@@ -63,16 +65,18 @@ final class RecordingHUDController {
 // Bridge view so HUD can read/write AppState
 private struct RecordingHUDBinding: View {
     @State var appState: AppState
+    let onStart: () -> Void
     let onStop: () -> Void
     let onPause: () -> Void
 
     var body: some View {
-        if let state = appState.recordingState {
+        if appState.recordingState != nil {
             RecordingHUDView(
                 state: Binding(
                     get: { appState.recordingState ?? RecordingState() },
                     set: { appState.recordingState = $0 }
                 ),
+                onStart: onStart,
                 onPause: onPause,
                 onStop: onStop
             )

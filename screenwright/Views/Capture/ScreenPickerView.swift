@@ -13,10 +13,6 @@ struct ScreenPickerView: View {
     @State private var hoveredID: CGDirectDisplayID? = nil
     @State private var error: String? = nil
 
-    // Video recording (used when captureType == .video)
-    @State private var recordingService = VideoRecordingService()
-    @State private var hudController = RecordingHUDController()
-
     private let columns = [GridItem(.adaptive(minimum: 220, maximum: 300), spacing: 16)]
 
     var body: some View {
@@ -141,46 +137,25 @@ struct ScreenPickerView: View {
     }
 
     private func startDisplayRecording(_ info: DisplayInfo) {
-        appState.recordingState = RecordingState()
-        hudController.show(
-            appState: appState,
-            onStop: { stopRecording() },
-            onPause: { appState.recordingState?.isPaused.toggle() }
-        )
-        Task {
-            do {
-                recordingService.onFinished = { url in
-                    guard let url else { return }
-                    Task {
-                        let asset = AVURLAsset(url: url)
-                        if let dur = try? await asset.load(.duration) {
-                            let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
-                            self.appState.addVideoProject(project)
-                            openEditorOnActiveSpace(matching: "videoEditor") {
-                                self.openWindow(id: "videoEditor", value: project.id)
-                            }
+        RecordingCoordinator.shared.arm(
+            rect: nil,
+            begin: {
+                try await RecordingCoordinator.shared.recordingService.startDisplayRecording(displayID: info.id)
+            },
+            onFinished: { url in
+                Task {
+                    let asset = AVURLAsset(url: url)
+                    if let dur = try? await asset.load(.duration) {
+                        let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
+                        appState.addVideoProject(project)
+                        openEditorOnActiveSpace(matching: "videoEditor") {
+                            openWindow(id: "videoEditor", value: project.id)
                         }
                     }
                 }
-                recordingService.onError = { err in
-                    self.appState.recordingState = nil
-                    self.hudController.hide()
-                    self.error = err.localizedDescription
-                }
-                try await recordingService.startDisplayRecording(displayID: info.id)
-                dismiss()
-            } catch {
-                appState.recordingState = nil
-                hudController.hide()
-                self.error = error.localizedDescription
             }
-        }
-    }
-
-    private func stopRecording() {
-        appState.recordingState = nil
-        hudController.hide()
-        Task { try? await recordingService.stopRecording() }
+        )
+        dismiss()
     }
 }
 
