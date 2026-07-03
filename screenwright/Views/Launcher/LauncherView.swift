@@ -116,12 +116,16 @@ struct LauncherView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .openAnnotation)) { notification in
             if let id = notification.object as? UUID {
-                openWindow(id: "annotation", value: id)
+                openEditorOnActiveSpace(matching: "annotation") {
+                    openWindow(id: "annotation", value: id)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openVideoEditor)) { notification in
             if let id = notification.object as? UUID {
-                openWindow(id: "videoEditor", value: id)
+                openEditorOnActiveSpace(matching: "videoEditor") {
+                    openWindow(id: "videoEditor", value: id)
+                }
             }
         }
     }
@@ -154,10 +158,30 @@ struct LauncherView: View {
             .forEach { $0.orderOut(nil) }
     }
 
-    private func showLauncherWindow() {
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) {
+    /// True when the app runs as a menu-bar utility (no dock icon). In this mode
+    /// the launcher *is* the popover, so the WindowGroup launcher window must stay
+    /// hidden — re-showing it would drag the user to its origin desktop.
+    private var isMenuBarMode: Bool {
+        let showInDock = UserDefaults.standard.object(forKey: "displayModeDock") as? Bool ?? false
+        let showInMenu = UserDefaults.standard.object(forKey: "displayModeMenu") as? Bool ?? true
+        return !showInDock && showInMenu
+    }
+
+    /// Re-shows the launcher window after a capture flow. `bringToFront: false`
+    /// is used when an editor is opening — the launcher drops behind it so focus
+    /// stays on the editor. Either way `.moveToActiveSpace` keeps the window on
+    /// the user's current desktop instead of switching Spaces to reach it.
+    private func showLauncherWindow(bringToFront: Bool = true) {
+        // In menu-bar mode the launcher is the popover; touching the hidden
+        // WindowGroup window would yank the user back to its origin desktop.
+        if isMenuBarMode { return }
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) else { return }
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        if bringToFront {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+        } else {
+            window.orderBack(nil)
         }
     }
 
@@ -200,8 +224,9 @@ struct LauncherView: View {
                 let image = try await service.captureFullscreen()
                 let project = ScreenshotProject(image: image)
                 appState.addScreenshotProject(project)
-                openWindow(id: "annotation", value: project.id)
-                NSApp.activate(ignoringOtherApps: true)
+                openEditorOnActiveSpace(matching: "annotation") {
+                    openWindow(id: "annotation", value: project.id)
+                }
             } catch {
                 showCaptureError(error)
             }
@@ -217,9 +242,10 @@ struct LauncherView: View {
                         let image = try await service.captureArea(selection.rect, displayID: selection.displayID)
                         let project = ScreenshotProject(image: image)
                         self.appState.addScreenshotProject(project)
-                        self.showLauncherWindow()
-                        self.openWindow(id: "annotation", value: project.id)
-                        NSApp.activate(ignoringOtherApps: true)
+                        self.showLauncherWindow(bringToFront: false)
+                        openEditorOnActiveSpace(matching: "annotation") {
+                            self.openWindow(id: "annotation", value: project.id)
+                        }
                     } catch {
                         self.showLauncherWindow()
                         self.showCaptureError(error)
@@ -242,7 +268,9 @@ struct LauncherView: View {
             else { return }
             let project = ScreenshotProject(image: cgImage)
             self.appState.addScreenshotProject(project)
-            self.openWindow(id: "annotation", value: project.id)
+            openEditorOnActiveSpace(matching: "annotation") {
+                self.openWindow(id: "annotation", value: project.id)
+            }
         }
     }
 
@@ -271,7 +299,9 @@ struct LauncherView: View {
                         if let dur = try? await asset.load(.duration) {
                             let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
                             self.appState.addVideoProject(project)
-                            self.openWindow(id: "videoEditor", value: project.id)
+                            openEditorOnActiveSpace(matching: "videoEditor") {
+                                self.openWindow(id: "videoEditor", value: project.id)
+                            }
                         }
                     }
                 }
@@ -299,7 +329,9 @@ struct LauncherView: View {
     private func stopVideoRecording() {
         appState.recordingState = nil
         hudController.hide()
-        showLauncherWindow()
+        // The editor opens asynchronously via recordingService.onFinished; keep
+        // the launcher behind so focus lands on the editor when it arrives.
+        showLauncherWindow(bringToFront: false)
         Task { try? await recordingService.stopRecording() }
     }
 
@@ -332,7 +364,9 @@ struct LauncherView: View {
                 if let dur = try? await asset.load(.duration) {
                     let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
                     self.appState.addVideoProject(project)
-                    self.openWindow(id: "videoEditor", value: project.id)
+                    openEditorOnActiveSpace(matching: "videoEditor") {
+                        self.openWindow(id: "videoEditor", value: project.id)
+                    }
                 }
             }
         }

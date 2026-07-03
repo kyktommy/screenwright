@@ -130,8 +130,9 @@ struct ScreenPickerView: View {
                 let image = try await service.captureDisplay(info.id)
                 let project = ScreenshotProject(image: image)
                 appState.addScreenshotProject(project)
-                openWindow(id: "annotation", value: project.id)
-                NSApp.activate(ignoringOtherApps: true)
+                openEditorOnActiveSpace(matching: "annotation") {
+                    openWindow(id: "annotation", value: project.id)
+                }
                 dismiss()
             } catch {
                 self.error = error.localizedDescription
@@ -155,7 +156,9 @@ struct ScreenPickerView: View {
                         if let dur = try? await asset.load(.duration) {
                             let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
                             self.appState.addVideoProject(project)
-                            self.openWindow(id: "videoEditor", value: project.id)
+                            openEditorOnActiveSpace(matching: "videoEditor") {
+                                self.openWindow(id: "videoEditor", value: project.id)
+                            }
                         }
                     }
                 }

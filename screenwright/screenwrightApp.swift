@@ -17,6 +17,13 @@ struct screenwrightApp: App {
                 .onAppear {
                     appDelegate.appState = appState
                     appDelegate.setupMenuBar(appState: appState)
+                    // Detach the launcher from the desktop it first opened on, so
+                    // it can never anchor a capture (or the user) back to that Space.
+                    DispatchQueue.main.async {
+                        NSApp.windows
+                            .filter { $0.identifier?.rawValue.contains("launcher") == true }
+                            .forEach { $0.collectionBehavior.insert(.moveToActiveSpace) }
+                    }
                 }
         }
         .windowResizability(.contentSize)
@@ -221,8 +228,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func activateLauncher() {
         NSApp.activate(ignoringOtherApps: true)
-        // If launcher window exists, bring to front; otherwise open it
+
+        // Menu-bar-first: in accessory mode the popover is the canonical launcher.
+        // It's anchored to the status item, so it always appears on the current
+        // Space — no floating window to strand on another desktop.
+        let showInDock = UserDefaults.standard.object(forKey: "displayModeDock") as? Bool ?? false
+        let showInMenu = UserDefaults.standard.object(forKey: "displayModeMenu") as? Bool ?? true
+        if !showInDock && showInMenu, menuBarController?.showPopover() == true {
+            return
+        }
+
+        // Dock mode (or menu bar hidden): use the floating window, following the
+        // user to the current Space rather than switching Spaces to reach it.
         if let launcher = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) {
+            launcher.collectionBehavior.insert(.moveToActiveSpace)
             launcher.makeKeyAndOrderFront(nil)
         } else {
             NotificationCenter.default.post(name: .showLauncher, object: nil)
@@ -289,8 +308,51 @@ final class MenuBarController: NSObject {
         }
     }
 
+    /// Shows the launcher popover anchored to the menu-bar item. Returns false if
+    /// there's no status item to anchor to (menu bar hidden), so the caller can
+    /// fall back to the floating window.
+    @discardableResult
+    func showPopover() -> Bool {
+        guard let button = statusItem?.button else { return false }
+        if !popover.isShown {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        return true
+    }
+
     @objc private func dismissPopover() {
         popover.performClose(nil)
+    }
+}
+
+// MARK: - Window placement
+
+/// Opens an editor window and guarantees it lands on the user's *current* Space.
+///
+/// SwiftUI's `openWindow` places a freshly created `WindowGroup` window on the
+/// app's origin Space (the one the launcher first opened on), not the active
+/// desktop. When a capture is triggered from another desktop, activating the app
+/// then switches the user back to that origin Space — stranding them. This snaps
+/// the new window to the active Space, focuses it, then restores normal Space
+/// behavior so the editor afterwards stays wherever the user leaves it.
+@MainActor
+func openEditorOnActiveSpace(matching idFragment: String, _ open: () -> Void) {
+    let before = Set(NSApp.windows.map(\.windowNumber))
+    open()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+        NSApp.activate(ignoringOtherApps: true)
+        let newWindows = NSApp.windows.filter { !before.contains($0.windowNumber) }
+        // Prefer the window matching this scene's id; if SwiftUI didn't stamp the
+        // identifier, fall back to any window that appeared since `open()`.
+        let matched = newWindows.filter { $0.identifier?.rawValue.contains(idFragment) == true }
+        for window in (matched.isEmpty ? newWindows : matched) {
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            window.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                window.collectionBehavior.remove(.moveToActiveSpace)
+            }
+        }
     }
 }
 

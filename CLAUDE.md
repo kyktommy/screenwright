@@ -57,6 +57,8 @@ These are the non-obvious rules that, if broken, cause real bugs — most are sc
   - **The `Settings` scene has no `appState` environment**, so sharing state is the `CloudinaryManager.shared` singleton, not an `@Environment` object.
   - **Drag-export is eager for images, lazy for video.** Images generate the file up front and drag via `NSItemProvider(contentsOf:)` so they drop into *any* app (Chrome, WhatsApp); video stays lazy (`registerFileRepresentation`) so the slow export doesn't freeze the drag.
 - **Temp files are purged at launch** (`purgeTempFiles()` in the app delegate). Drag-export and upload write to the sandbox temp dir and never self-clean; clearing on launch is safe because no projects are open yet.
+- **New editor windows must be pulled to the active Space, or capture strands the user.** SwiftUI's `openWindow` places a fresh `WindowGroup` window on the app's *origin* Space (where the launcher first opened) — so capturing from another desktop switches you back there. Every editor-open routes through `openEditorOnActiveSpace(matching:)`, which snaps the new window to the active Space with `.moveToActiveSpace` then removes it so the window afterwards stays put. The launcher window also gets `.moveToActiveSpace` at launch so it never anchors a capture back to its desktop.
+- **In menu-bar mode, never re-show the `WindowGroup` launcher window** — the menu-bar popover *is* the launcher, and ordering the hidden window back drags the user to its origin desktop. `showLauncherWindow` no-ops in menu-bar mode; the global shortcut shows the popover (dock mode summons/focuses the window instead).
 
 ## UX Direction
 
