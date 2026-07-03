@@ -24,11 +24,12 @@ Open `screenwright.xcodeproj` in Xcode for full build/run/debug.
 ## Features
 
 - **Screenshot capture** — area (drag-select overlay), full display, multi-screen picker, window picker, file import.
-- **Video recording** — same four sources; floating non-activating HUD with timer + pause/stop.
+- **Video recording** — same four sources; picking a source *arms* the session, then **Start** (in the floating HUD toolbox or the menu-bar item) runs a 3→2→1 countdown before capture. Non-activating HUD with timer + pause/stop (green Start, red Stop); the menu-bar item mirrors the phase and can start/stop too.
+- **Click ripples** — clicks are recorded (position + time) during full-screen/display/area capture and replayed as ripples, non-destructively: a toggle in the video editor shows them in preview and bakes them into export. Not baked into the raw recording.
 - **Annotation canvas** — Select, Arrow, Line, Brush (freehand), Rectangle, Ellipse, Blur/mosaic, Text. Color + stroke width, snapshot undo/redo, clear-all. Shared by screenshots, the video editor, and draw-on-screen.
-- **Video editor** — trim, aligned annotation timeline with drag-to-reorder (z-index), crop toggle, timed text overlays, transport with trim-aware playback.
+- **Video editor** — trim, aligned annotation timeline with drag-to-reorder (z-index), crop toggle, timed text overlays, click-ripple toggle, transport with trim-aware playback.
 - **Draw on Screen** — full-screen overlay to draw on the live desktop; Esc toggles draw ↔ click-through, double-Esc exits.
-- **Export** — images (JPEG/PNG, 1–3×, dynamic bounds that include overflow marks); video (MP4/MOV, quality presets, crop + annotations + text baked in).
+- **Export** — images (JPEG/PNG, 1–3×, dynamic bounds that include overflow marks); video (MP4/MOV, quality presets, crop + annotations + text + click ripples baked in).
 - **File opening** — Dock drag, `onOpenURL`, and Pick panels; extension-routed to canvas or editor.
 - **Cloudinary sharing** — share button on the canvas/editor uploads the WYSIWYG asset and copies the link; a **Share** tool (launcher → Tools) drops-to-upload arbitrary files (auto-copies the link); Settings → Sharing verifies credentials, browses all shared assets in a grid, and deletes every one **in one click** (by tag).
 
@@ -39,6 +40,10 @@ These are the non-obvious rules that, if broken, cause real bugs — most are sc
 - **Annotations are stored in image-space (pixel) coordinates.** Never store view coords. Always map through `toImagePoint` / `toViewPoint`. This is what makes zoom, window resize, and high-scale export correct.
 - **WYSIWYG scaling:** stroke widths, font sizes, arrowheads, and shadows must be multiplied by the zoom scale on canvas so they match the 1× export.
 - **Exclude all app windows from recordings** via `SCContentFilter(...excludingApplications:...)`. The tool must never appear in its own output.
+- **One recording session lives in `RecordingCoordinator.shared`.** All three entry points (launcher, screen picker, window picker) *and* the menu-bar item drive start/countdown/stop through it — a singleton because the menu-bar item lives in the `AppDelegate` with no `@Environment`. It owns the one `VideoRecordingService` + `RecordingHUDController`; the entry points only supply a `begin` closure and an `onFinished` (they still open the editor themselves, capturing `openWindow`).
+- **Recording state is a `phase` (`armed → countdown(n) → recording → paused`), never a lingering `isRecording` bool.** `isRecording` is derived and always-true while a session exists; keying UI off it leaves a stuck Stop button. The menu-bar item observes `recordingState.phase` via `withObservationTracking` (re-armed each change) and reverts to the app icon the instant `recordingState` becomes nil. A single `teardown()` hides the HUD on *every* end (stop button, self-finish, error) — not just the stop path.
+- **The recording HUD floats above the scrim.** HUD panel is `.screenSaver`, one level above the recording overlay's `.screenSaver - 1`; otherwise the 35%-black scrim dims the toolbox the user must read/click during armed/countdown.
+- **Click ripples are recorded, not baked live.** `ClickRecorder` logs `(time, normalized 0-1 top-left position)` via a global mouse monitor during full-screen/display/area capture (window capture records none — a moving window breaks the mapping). Times anchor to `markCaptureStarted()` (called right after `startCapture()`), not monitor-install, or ripples replay early. Ripples bake at export as `CAShapeLayer` + `CAAnimationGroup` (opacity+scale) exactly like timed text overlays — crop-shifted and Y-flipped the same way. Style lives in `ClickRippleStyle` (shared by editor preview + export).
 - **Area capture/record needs the overlay gone first.** Hide the selection panel, then wait (~150ms record / ~200ms launcher-hide) before capturing — otherwise the dark scrim ends up in the shot.
 - **Video pixel dimensions must be even.** Force even on crop/area output or the encoder fails.
 - **`NSSavePanel` must be presented from the parent after the sheet dismisses, with a ~400ms delay.** Presenting from inside a dismissing sheet causes window-hierarchy conflicts.
@@ -66,6 +71,7 @@ The throughline: **capture is frequent and low-deliberation; markup is deliberat
 
 - **One glance, one click to capture.** The launcher groups by output (Screenshot / Video / Tools) with the same four-verb vocabulary (Area · screen · Window · Pick). Don't add steps to the capture path; push configuration into Settings.
 - **Commit on the gesture.** Area selection fires on release — no confirm button. The drag is the confirmation.
+- **Recording is the one deliberate capture: arm, then Start on a countdown.** Screenshots fire immediately, but a recording gives the user a beat to get ready — picking a source arms it, Start (HUD or menu bar) runs 3→2→1, then it records. Green = go, red = stop, one consistent pair across HUD and menu bar. Ripples are post-processing, never baked into the raw file — the recording stays honest and the effect stays reversible in the editor.
 - **WYSIWYG is a promise.** What's on the canvas is what exports, including marks drawn past the image edge (dynamic bounds). Never silently clip.
 - **The app never appears in its own output.** Windows excluded from recordings; launcher hidden before capture.
 - **Direct manipulation.** Generous hit pads, distinct hover/selected states, direction-specific cursors. Users aim at the thing, not its 2px outline.

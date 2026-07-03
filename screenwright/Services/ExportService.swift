@@ -78,10 +78,12 @@ actor ExportService {
         let origVideoSize = CGSize(width: abs(transformedSize.width), height: abs(transformedSize.height))
 
         // Video composition for overlays, annotations, and/or crop
+        let clickEvents = project.showClickRipples ? project.clickEvents : []
         let videoComposition = try await buildVideoComposition(
             for: composition,
             overlays: project.textOverlays,
             annotations: project.annotations,
+            clickEvents: clickEvents,
             trimStart: startClamped,
             cropRect: project.cropRect,
             originalVideoSize: origVideoSize,
@@ -99,7 +101,8 @@ actor ExportService {
         }
         exportSession.outputURL = url
         exportSession.outputFileType = fileType
-        let hasOverlayContent = !project.textOverlays.isEmpty || !project.annotations.isEmpty || project.cropRect != nil
+        let hasRipples = project.showClickRipples && !project.clickEvents.isEmpty
+        let hasOverlayContent = !project.textOverlays.isEmpty || !project.annotations.isEmpty || project.cropRect != nil || hasRipples
         if hasOverlayContent {
             exportSession.videoComposition = videoComposition
         }
@@ -118,6 +121,7 @@ actor ExportService {
         for composition: AVMutableComposition,
         overlays: [TextOverlay],
         annotations: [Annotation],
+        clickEvents: [RecordedClick] = [],
         trimStart: Double,
         cropRect: CGRect?,
         originalVideoSize: CGSize? = nil,
@@ -158,7 +162,7 @@ actor ExportService {
 
         let videoSize = videoComposition.renderSize
 
-        guard !overlays.isEmpty || !annotations.isEmpty else { return videoComposition }
+        guard !overlays.isEmpty || !annotations.isEmpty || !clickEvents.isEmpty else { return videoComposition }
         let exportDuration = CMTimeGetSeconds(composition.duration)
 
         let parentLayer = CALayer()
@@ -244,6 +248,47 @@ actor ExportService {
             textLayer.opacity = 0
             textLayer.add(group, forKey: "visibility")
             parentLayer.addSublayer(textLayer)
+        }
+
+        // Add click-ripple layers. Clicks are stored normalized (0-1) in original
+        // video space; convert to pixels, shift for crop, then flip into Core
+        // Animation's bottom-left origin — same pipeline as annotations.
+        let origSize = originalVideoSize ?? videoSize
+        let rippleDuration = ClickRippleStyle.duration
+        let rippleDiameter = max(48, videoSize.height * 0.06)
+        for click in clickEvents {
+            let adjustedTime = click.time - trimStart
+            guard adjustedTime >= 0, adjustedTime < exportDuration else { continue }
+
+            let px = click.position.x * origSize.width - cropPixelOrigin.x
+            let py = click.position.y * origSize.height - cropPixelOrigin.y
+            let center = CGPoint(x: px, y: videoSize.height - py)  // flip Y
+
+            let layer = CAShapeLayer()
+            layer.frame = CGRect(x: center.x - rippleDiameter / 2, y: center.y - rippleDiameter / 2, width: rippleDiameter, height: rippleDiameter)
+            layer.path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: rippleDiameter, height: rippleDiameter), transform: nil)
+            layer.fillColor = ClickRippleStyle.cgColor.copy(alpha: 0.28)
+            layer.strokeColor = ClickRippleStyle.cgColor
+            layer.lineWidth = 2
+            layer.opacity = 0
+
+            // Opacity: quick appear then fade out over the ripple's lifetime.
+            let appear = CABasicAnimation(keyPath: "opacity")
+            appear.fromValue = 0; appear.toValue = 0.9; appear.duration = 0.05; appear.beginTime = 0
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.9; fade.toValue = 0; fade.duration = rippleDuration - 0.05; fade.beginTime = 0.05
+            // Scale: grow from small to full over the lifetime.
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 0.3; scale.toValue = 1.0; scale.duration = rippleDuration; scale.beginTime = 0
+
+            let group = CAAnimationGroup()
+            group.animations = [appear, fade, scale]
+            group.duration = rippleDuration
+            group.beginTime = AVCoreAnimationBeginTimeAtZero + adjustedTime
+            group.isRemovedOnCompletion = false
+            group.fillMode = .both
+            layer.add(group, forKey: "ripple")
+            parentLayer.addSublayer(layer)
         }
 
         videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(

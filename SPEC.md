@@ -180,13 +180,18 @@ Toolbar order: Select, Arrow, Line, Brush, Rectangle, Ellipse, Blur, Text, (Crop
 
 **Rules**
 - Sources mirror screenshots: Area, Full/Screens, Window. Uses ScreenCaptureKit `SCStream` + `SCRecordingOutput`.
-- A floating HUD panel (non-activating, draggable, top-center) shows: pulsing red dot, SF Mono timer, pause/resume, red stop. Pausing stills the pulse and dims the dot.
+- Picking a source **arms** the session rather than recording immediately. Lifecycle is a phase: `armed → countdown(3→2→1) → recording → paused`. **Start** (green) begins the countdown; capture starts when it reaches zero.
+- A floating HUD panel (non-activating, draggable, top-center) reflects the phase: *armed* shows a green Start + cancel; *countdown* shows the number; *recording* shows a pulsing red dot, SF Mono timer, pause/resume, red stop. The HUD floats **above** the area scrim so it stays readable/clickable.
+- The **menu-bar item mirrors the same phase** and can drive it: idle = app icon (opens launcher), armed = Start, countdown = number, recording = Stop. It reverts to idle the moment the session ends.
+- One shared `RecordingCoordinator` owns the session for all entry points and the menu bar. A single teardown hides the HUD and clears state on *every* end — stop, self-finish, or error.
 - **Every app window is excluded from the recording** via `SCContentFilter(excludingApplications:...)`.
 - Area recording: hide the overlay, wait ~150ms so it leaves the compositor, then start. Output dimensions forced **even** (encoder requirement). sRGB color space for accurate, non-washed-out color.
+- Clicks are recorded during full-screen/display/area capture (position + time, normalized) for optional ripple playback in the editor — see [Video Editor](#video-editor). Nothing is drawn on screen; the raw file is untouched.
 - Stop → HUD hides → video editor opens with the result.
 
 **Why**
 - A non-activating, always-excluded HUD is the whole trick to a screen recorder: the controls must float above everything yet never appear in the recording and never steal focus from the app being demonstrated. The 150ms area delay and even-dimension forcing are concrete failures-made-rules — skip them and you record the selection scrim, or the encoder rejects odd dimensions.
+- The arm→Start→countdown flow makes recording the one deliberate capture (screenshots stay instant): the user gets a beat to prepare, and the countdown is visible on both surfaces they might be looking at. Centralizing in a coordinator is what lets the menu-bar item — which lives in the app delegate with no SwiftUI environment — start and stop the same session the launcher armed. Keying every control off the `phase` (not a never-reset `isRecording` flag) is why nothing gets stuck showing Stop after the recording ends.
 
 ---
 
@@ -216,6 +221,9 @@ A `VSplitView`: preview + transport on top (canvas ≈ 75% of window height, min
 **Rules — text overlays**
 - Each has text, start time, duration (default 3s), normalized position (default center). Rendered at export via `CATextLayer` with 0.2s fade in/out.
 
+**Rules — click ripples**
+- Clicks captured during recording replay as expanding-and-fading ripples at their recorded times. A toolbar toggle (shown only when the recording has clicks) controls them; default on. Rendered in the preview `Canvas` off the current playback time and baked into export — the raw recording is never modified. Positions are normalized 0-1 (top-left), so they survive resolution and crop.
+
 **Why**
 - The shared 3-column grid is what makes the timeline trustworthy: a misaligned annotation bar would lie about *when* a mark appears. One scrollbar, one coordinate system.
 - Reversing list order so "top = front" matches how layer panels work everywhere — the thing on top of the list is the thing on top of the picture. Reorder uses pure visual offset + a single mutation on drop specifically to dodge the classic oscillation bug you get when you mutate the array mid-drag.
@@ -231,6 +239,7 @@ A `VSplitView`: preview + transport on top (canvas ≈ 75% of window height, min
 - `AVMutableComposition` applies the trim range (audio included if present).
 - **Crop:** non-full-frame crop adjusts the composition `renderSize` to even cropped pixels; track transform composed with a crop translation (preserves rotation); forces highest-quality preset (fixed-resolution presets ignore custom `renderSize`). Annotation points are offset by the crop origin to map into cropped space.
 - **Annotations** rendered as CALayers via `AVVideoCompositionCoreAnimationTool` (arrow = shaft + filled head, shapes = stroked, text = `CATextLayer`, blur = gray fill). Y flipped from SwiftUI top-left to Core Animation bottom-left. Time visibility via opacity keyframes at each annotation's start/end.
+- **Click ripples** (when enabled) bake as `CAShapeLayer` + `CAAnimationGroup` (opacity + scale), one per click, time-anchored with `AVCoreAnimationBeginTimeAtZero + (clickTime − trimStart)`; crop-shifted and Y-flipped identically to annotations. The composition gates are extended so ripples bake even with no other overlays.
 - Finder reveals the file.
 
 **Why**
@@ -329,7 +338,8 @@ This section is intentionally about *patterns and intent*, not color values.
 
 ## Architecture Summary
 
-- **State:** `@Observable` (Observation, not Combine). `AppState` (app-wide, projects keyed by UUID), `AnnotationViewModel` (per canvas — tools, annotations, undo/redo, mosaic, hit-testing, coordinate mapping, CG export), `VideoEditorViewModel` (player/trim/crop), `VideoAnnotationViewModel` (time-filtered annotations clamped to video bounds).
+- **State:** `@Observable` (Observation, not Combine). `AppState` (app-wide, projects keyed by UUID; holds the recording `phase`), `AnnotationViewModel` (per canvas — tools, annotations, undo/redo, mosaic, hit-testing, coordinate mapping, CG export), `VideoEditorViewModel` (player/trim/crop), `VideoAnnotationViewModel` (time-filtered annotations clamped to video bounds).
+- **Recording:** `RecordingCoordinator.shared` orchestrates one session (arm/countdown/start/stop) for all three entry points *and* the menu-bar item; owns the `VideoRecordingService` + `RecordingHUDController`. `ClickRecorder` logs click positions/times during capture for editor ripples.
 - **Capture/export:** ScreenCaptureKit for capture/record; `CGContext`+`NSBitmapImageRep` for image export; `AVMutableComposition`+`AVAssetExportSession` for video.
 - **AppKit bridges:** `NSPanel` for area selection, recording HUD, and the draw-on-screen overlay — anything that must float above all windows without stealing focus.
 - **Windows:** UUID-keyed `WindowGroup`s; multiple editors coexist; `NotificationCenter` bridges the AppKit file-open delegate to SwiftUI's `openWindow`. All editor-opens route through `openEditorOnActiveSpace(...)` so new windows land on the user's current Space, not the app's origin Space (see [Multi-window & Spaces](#multi-window--spaces)). Sharing adds two singleton `Window`s (Share-to-Cloudinary, Shared-Files gallery).
@@ -349,6 +359,8 @@ This section is intentionally about *patterns and intent*, not color values.
 10. **Zero external packages** — Apple frameworks cover all of capture, render, and export (Cloudinary too: `URLSession` + `CryptoKit`, no SDK).
 11. **Tag-based sharing** — every Cloudinary upload is tagged `screenwright`; that tag is both the organizer and the one-click delete key, so "stop sharing" needs no local bookkeeping to be complete.
 12. **Editors open on the active Space** — `openWindow` alone drops new windows on the app's origin desktop; a single `openEditorOnActiveSpace(...)` chokepoint pulls them to the user's current Space so capturing from another desktop never strands them.
+13. **One recording coordinator, phase-driven** — a single `RecordingCoordinator.shared` runs the arm→countdown→record→stop lifecycle so the launcher, pickers, and the environment-less menu-bar item all drive (and reflect) the same session; controls key off the `phase`, never a sticky `isRecording`.
+14. **Click ripples are post-processing, not capture** — recorded as data during capture, rendered non-destructively in the editor/export, so the raw file stays honest and the effect is toggleable and reversible.
 
 ### Sandbox & entitlements
 

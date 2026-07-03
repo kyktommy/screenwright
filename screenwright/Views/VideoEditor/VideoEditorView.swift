@@ -163,7 +163,9 @@ struct VideoEditorView: View {
                                 isCropActive = newValue
                                 isCropEditing = newValue
                             }
-                        )
+                        ),
+                        showRipples: !viewModel.project.clickEvents.isEmpty,
+                        ripplesActive: $viewModel.project.showClickRipples
                     ) {
                         HStack(spacing: 8) {
                             CloudShareButton {
@@ -262,6 +264,33 @@ struct VideoEditorView: View {
                                     NSCursor.arrow.set()
                                 @unknown default: break
                                 }
+                            }
+                        }
+
+                        // Click ripples (recorded clicks), shown when enabled
+                        if viewModel.project.showClickRipples {
+                            GeometryReader { playerGeo in
+                                let imageFrame = videoContentFrame(in: playerGeo.size)
+                                let now = viewModel.currentTime
+                                Canvas { context, _ in
+                                    for click in viewModel.project.clickEvents {
+                                        let elapsed = now - click.time
+                                        guard elapsed >= 0, elapsed <= ClickRippleStyle.duration else { continue }
+                                        let p = elapsed / ClickRippleStyle.duration
+                                        let center = CGPoint(
+                                            x: imageFrame.minX + click.position.x * imageFrame.width,
+                                            y: imageFrame.minY + click.position.y * imageFrame.height
+                                        )
+                                        let radius = 6 + (24 - 6) * p
+                                        let opacity = 0.9 * (1 - p)
+                                        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                                        let path = Path(ellipseIn: rect)
+                                        context.fill(path, with: .color(ClickRippleStyle.color.opacity(opacity * 0.3)))
+                                        context.stroke(path, with: .color(ClickRippleStyle.color.opacity(opacity)), lineWidth: 2)
+                                    }
+                                }
+                                .frame(width: playerGeo.size.width, height: playerGeo.size.height)
+                                .allowsHitTesting(false)
                             }
                         }
 

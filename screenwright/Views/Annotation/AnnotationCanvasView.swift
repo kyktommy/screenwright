@@ -421,6 +421,8 @@ struct AnnotationToolbarView<ExportContent: View>: View {
     var floating: Bool = false  // true: hug content (floating pill); false: full-width docked bar
     var highlightSelectedTool: Bool = true  // false: don't mark a tool active (e.g. while drawing is paused)
     var isCropActive: Binding<Bool>? = nil
+    var showRipples: Bool = false          // video editor only: recorded clicks exist
+    var ripplesActive: Binding<Bool>? = nil
     @ViewBuilder let exportContent: () -> ExportContent
 
     @State private var showColorPopover = false
@@ -445,6 +447,7 @@ struct AnnotationToolbarView<ExportContent: View>: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 toolButton(.select,    icon: "cursorarrow")
+                sectionDivider
                 toolButton(.arrow,     icon: "arrow.up.right")
                 toolButton(.line,      icon: "line.diagonal")
                 toolButton(.brush,     icon: "scribble.variable")
@@ -466,6 +469,22 @@ struct AnnotationToolbarView<ExportContent: View>: View {
                     }
                     .buttonStyle(.plain)
                     .glassEffect(isActive ? .clear.interactive() : .regular.interactive(), in: .circle)
+                }
+                if showRipples, let ripplesBinding = ripplesActive {
+                    let isActive = ripplesBinding.wrappedValue
+                    Button {
+                        withAnimation(.smooth(duration: 0.2)) {
+                            ripplesBinding.wrappedValue.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "cursorarrow.click").symbolRenderingMode(.monochrome).font(.system(size: 14))
+                            .foregroundStyle(isActive ? .white : .primary)
+                            .frame(width: 32, height: 32).contentShape(Circle())
+                            .background { if isActive { Circle().fill(Color.accentColor) } }
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(isActive ? .clear.interactive() : .regular.interactive(), in: .circle)
+                    .help("Show click ripples")
                 }
             }
         }

@@ -295,10 +295,11 @@ struct LauncherView: View {
             onFinished: { url in
                 // Keep the launcher behind so focus lands on the editor when it opens.
                 showLauncherWindow(bringToFront: false)
+                let clicks = RecordingCoordinator.shared.recordingService.recordedClicks
                 Task {
                     let asset = AVURLAsset(url: url)
                     if let dur = try? await asset.load(.duration) {
-                        let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
+                        let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur), clickEvents: clicks)
                         appState.addVideoProject(project)
                         openEditorOnActiveSpace(matching: "videoEditor") {
                             openWindow(id: "videoEditor", value: project.id)

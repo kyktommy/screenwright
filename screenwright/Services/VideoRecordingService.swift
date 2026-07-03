@@ -22,9 +22,16 @@ final class VideoRecordingService: NSObject {
         return (val as? Bool) ?? true
     }
 
+    private let clickRecorder = ClickRecorder()
+
+    /// Clicks captured during the last recording, in normalized video coordinates.
+    /// Consumed by the caller to attach to the resulting `VideoProject`.
+    var recordedClicks: [RecordedClick] { clickRecorder.clicks }
+
     func startFullscreenRecording() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first else { throw CaptureError.noDisplay }
+        startClickRecording(display: display, areaRect: nil)
         let filter = Self.filterExcludingApp(display: display, content: content)
         try await startRecording(filter: filter, size: CGSize(width: display.width, height: display.height))
     }
@@ -33,11 +40,14 @@ final class VideoRecordingService: NSObject {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID })
                 ?? content.displays.first else { throw CaptureError.noDisplay }
+        startClickRecording(display: display, areaRect: nil)
         let filter = Self.filterExcludingApp(display: display, content: content)
         try await startRecording(filter: filter, size: CGSize(width: display.width, height: display.height))
     }
 
     func startWindowRecording(_ window: SCWindow) async throws {
+        // Click ripples aren't recorded for window capture — a moving/resizing window
+        // makes screen→video click mapping unreliable.
         let filter = SCContentFilter(desktopIndependentWindow: window)
         try await startRecording(filter: filter, size: window.frame.size)
     }
@@ -46,7 +56,7 @@ final class VideoRecordingService: NSObject {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID })
                 ?? content.displays.first else { throw CaptureError.noDisplay }
-
+        startClickRecording(display: display, areaRect: rect)
         let filter = Self.filterExcludingApp(display: display, content: content)
 
         // The incoming rect is in SwiftUI local coordinates (top-left origin)
@@ -107,12 +117,33 @@ final class VideoRecordingService: NSObject {
         try stream.addRecordingOutput(output)
         try await stream.startCapture()
         self.stream = stream
+        clickRecorder.markCaptureStarted()
     }
 
     func stopRecording() async throws {
+        clickRecorder.stop()
         guard let stream else { return }
         try await stream.stopCapture()
         self.stream = nil
+    }
+
+    /// Starts recording click positions for the captured region. `areaRect` (top-left
+    /// origin within the screen-filling selection window) is set only for area capture;
+    /// otherwise the whole display is the region.
+    private func startClickRecording(display: SCDisplay, areaRect: CGRect?) {
+        guard let screen = NSScreen.screens.first(where: { $0.displayID == display.displayID }) else { return }
+        let region: CGRect
+        if let rect = areaRect {
+            region = CGRect(
+                x: screen.frame.minX + rect.minX,
+                y: screen.frame.maxY - rect.maxY,   // flip top-left rect into global bottom-left coords
+                width: rect.width,
+                height: rect.height
+            )
+        } else {
+            region = screen.frame
+        }
+        clickRecorder.start(region: region)
     }
 
     /// Create a content filter that excludes the entire app (all windows, including overlays and HUD).
@@ -137,10 +168,16 @@ extension VideoRecordingService: SCRecordingOutputDelegate {
     }
 
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
-        Task { @MainActor in self.onFinished?(self.outputURL) }
+        Task { @MainActor in
+            self.clickRecorder.stop()
+            self.onFinished?(self.outputURL)
+        }
     }
 
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: any Error) {
-        Task { @MainActor in self.onError?(error) }
+        Task { @MainActor in
+            self.clickRecorder.stop()
+            self.onError?(error)
+        }
     }
 }

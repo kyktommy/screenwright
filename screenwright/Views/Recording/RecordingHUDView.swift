@@ -46,7 +46,7 @@ struct RecordingHUDView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .frame(height: 28)
-            .background(Color.red, in: Capsule())
+            .background(Color.green, in: Capsule())
         }
         .buttonStyle(.plain)
 

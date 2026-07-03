@@ -8,9 +8,13 @@ struct VideoProject: Identifiable {
     var textOverlays: [TextOverlay]
     var annotations: [Annotation]
     var cropRect: CGRect?  // normalized (0-1) coordinates, nil = no crop
+    /// Clicks captured during recording (normalized 0-1, top-left). Rendered as ripples
+    /// in the editor preview and baked into export when `showClickRipples` is on.
+    var clickEvents: [RecordedClick]
+    var showClickRipples: Bool
     let captureDate: Date
 
-    init(fileURL: URL, duration: Double) {
+    init(fileURL: URL, duration: Double, clickEvents: [RecordedClick] = []) {
         self.id = UUID()
         self.fileURL = fileURL
         self.trimStart = 0
@@ -18,6 +22,9 @@ struct VideoProject: Identifiable {
         self.textOverlays = []
         self.annotations = []
         self.cropRect = nil
+        self.clickEvents = clickEvents
+        // Default on when there are clicks to show, so the effect appears out of the box.
+        self.showClickRipples = !clickEvents.isEmpty
         self.captureDate = Date()
     }
 
