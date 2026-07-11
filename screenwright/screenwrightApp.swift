@@ -38,6 +38,7 @@ struct screenwrightApp: App {
             }
         }
         .defaultSize(width: 960, height: 680)
+        .restorationBehavior(.disabled)
 
         WindowGroup(id: "windowPicker", for: CaptureType.self) { $captureType in
             if let type = captureType {
@@ -47,6 +48,7 @@ struct screenwrightApp: App {
         }
         .defaultSize(width: 640, height: 480)
         .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
 
         WindowGroup(id: "screenPicker", for: CaptureType.self) { $captureType in
             if let type = captureType {
@@ -56,6 +58,7 @@ struct screenwrightApp: App {
         }
         .defaultSize(width: 540, height: 400)
         .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
 
         WindowGroup(id: "videoEditor", for: UUID.self) { $projectID in
             if let id = projectID, let project = appState.videoProject(id: id) {
@@ -65,6 +68,7 @@ struct screenwrightApp: App {
         }
         .defaultSize(width: 1080, height: 760)
         .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
 
         Window("Share to Cloudinary", id: "cloudUpload") {
             CloudUploadView()

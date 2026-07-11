@@ -206,7 +206,8 @@ A `VSplitView`: preview + transport on top (canvas ≈ 75% of window height, min
 
 **Rules — timeline**
 - One shared `ScrollView`; 3-column grid `[80pt label][flex timeline][80pt spacer]` so the video row, time ruler, and every annotation row stay aligned.
-- Video row: 16-thumbnail strip with trim handles and playhead. Time ruler in `M:SS.CC`.
+- Video row: 16-thumbnail strip with trim handles and playhead line. The time ruler above (`M:SS.CC` ticks) is the **scrub strip**: it carries the playhead knob, dragging anywhere on it moves the playhead (clamped to the trim range), and a time tooltip rides above the knob while scrubbing from either surface.
+- Trim handles move by drag **delta** (never snap to the pointer), hit-test to the *nearest* handle, and draw clamped a few points inward so they stay fully visible and grabbable at 0/duration. In the video row, the top strip near the playhead always scrubs — the playhead often rests exactly on a trim handle.
 - One annotation row per annotation (20pt pitch): grip + type icon (annotation's color) · draggable/resizable time bar · delete. Selected row's bar is more opaque.
 - **List order is reversed from the array** — top of list = frontmost on canvas. New annotations appear on top.
 
@@ -217,6 +218,7 @@ A `VSplitView`: preview + transport on top (canvas ≈ 75% of window height, min
 - Crop rect is normalized 0–1 relative to the **video content frame** (aspect-fitted, never the letterbox bars).
 - Three states: **Editing** (scrim + border + thirds grid + 8 handles + dimension; move/resize; 5% min), **Preview** (scrim + border + dimension, annotations interactive — shown when a tool is picked while crop is on), **Indicator** (dashed border only, non-interactive, when crop is applied but inactive).
 - Annotations stay visible under the crop overlay in all states. Crop is applied at export.
+- No dedicated clear control — crop never adds window chrome. Dragging the edges back to full frame counts as "no crop" (`isCropApplied` has a 1% tolerance), and toggling crop off at full frame resets the rect to nil.
 
 **Rules — text overlays**
 - Each has text, start time, duration (default 3s), normalized position (default center). Rendered at export via `CATextLayer` with 0.2s fade in/out.
@@ -226,8 +228,9 @@ A `VSplitView`: preview + transport on top (canvas ≈ 75% of window height, min
 
 **Why**
 - The shared 3-column grid is what makes the timeline trustworthy: a misaligned annotation bar would lie about *when* a mark appears. One scrollbar, one coordinate system.
+- The ruler doubles as the scrub strip because the playhead spends its life parked on a trim handle (playback clamps into the trim range) — a surface that can *never* grab a handle beats hit-test tie-breaking. The knob and tooltip are SwiftUI overlays, not `Canvas` drawing, because Canvas clips to its bounds and would cut them off at the edges.
 - Reversing list order so "top = front" matches how layer panels work everywhere — the thing on top of the list is the thing on top of the picture. Reorder uses pure visual offset + a single mutation on drop specifically to dodge the classic oscillation bug you get when you mutate the array mid-drag.
-- Crop is a persistent toggle, not a tool, because users alternate between adjusting the frame and annotating within it — forcing a tool switch each time would break that rhythm. Mapping crop to the content frame (not the player bounds) keeps the rect from ever wandering into the black bars.
+- Crop is a persistent toggle, not a tool, because users alternate between adjusting the frame and annotating within it — forcing a tool switch each time would break that rhythm. Mapping crop to the content frame (not the player bounds) keeps the rect from ever wandering into the black bars. Clearing by dragging the edges back out (instead of a title-bar button) keeps crop from becoming a second mode — activating it changes nothing outside the toolbar.
 - Driving `isPlaying` from the time observer (not the toggle) keeps the button honest when playback stops on its own at the trim end.
 
 ---

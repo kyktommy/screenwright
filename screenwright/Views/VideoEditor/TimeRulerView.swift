@@ -2,12 +2,28 @@ import SwiftUI
 
 struct TimeRulerView: View {
     let duration: Double
+    var currentTime: Double? = nil
+    var onScrub: ((Double) -> Void)? = nil
+    /// External scrub in progress (playhead dragged in the timeline below)
+    var isScrubbing: Bool = false
+
+    @State private var isDragging = false
 
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
             Canvas { context, _ in
                 guard duration > 0 else { return }
+
+                // Playhead line — the ruler doubles as a scrub strip
+                // (the knob triangle is an overlay so the edges don't clip it)
+                if let currentTime {
+                    let phX = CGFloat(currentTime / duration) * size.width
+                    context.fill(
+                        Path(CGRect(x: phX - 1, y: 0, width: 2, height: size.height)),
+                        with: .color(.accentColor)
+                    )
+                }
 
                 let interval = tickInterval(for: duration)
                 var t = 0.0
@@ -43,10 +59,44 @@ struct TimeRulerView: View {
                     }
                     t += interval
                 }
+
             }
             .frame(width: size.width, height: size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard duration > 0, size.width > 0, let onScrub else { return }
+                        isDragging = true
+                        let t = Double(value.location.x / size.width) * duration
+                        onScrub(max(0, min(duration, t)))
+                    }
+                    .onEnded { _ in isDragging = false }
+            )
+            // Knob + scrub tooltip live in an overlay (not Canvas drawing)
+            // so they can overflow the ruler bounds without clipping
+            .overlay {
+                if let currentTime, duration > 0 {
+                    Triangle()
+                        .fill(Color.accentColor)
+                        .frame(width: 12, height: 8)
+                        .position(x: CGFloat(currentTime / duration) * size.width, y: size.height - 4)
+                        .allowsHitTesting(false)
+                }
+                if isDragging || isScrubbing, let currentTime, duration > 0 {
+                    Text(formatTime(currentTime))
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(.black.opacity(0.78)))
+                        .fixedSize()
+                        .position(x: CGFloat(currentTime / duration) * size.width, y: 13)
+                        .allowsHitTesting(false)
+                }
+            }
         }
-        .frame(height: 24)
+        .frame(height: 32)
     }
 
     private func tickInterval(for duration: Double) -> Double {

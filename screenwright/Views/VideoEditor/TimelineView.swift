@@ -5,6 +5,8 @@ struct TimelineView: View {
     @Binding var trimStart: Double
     @Binding var trimEnd: Double
     @Binding var currentTime: Double
+    /// True while the playhead is being dragged — the ruler above shows the tooltip
+    @Binding var isScrubbing: Bool
     let duration: Double
     let thumbnails: [CGImage]
     let onSeek: (Double) -> Void
@@ -55,9 +57,9 @@ struct TimelineView: View {
                 let activeRect = CGRect(x: activeX, y: 0, width: activeW, height: h)
                 context.stroke(Path(roundedRect: activeRect, cornerRadius: 6), with: .color(.accentColor), lineWidth: 2)
 
-                // 5. Trim handles
+                // 5. Trim handles (clamped inward so they stay fully visible at 0/duration)
                 for side in [0, 1] {
-                    let tx = side == 0 ? activeX : activeX + activeW
+                    let tx = min(max(side == 0 ? activeX : activeX + activeW, 4), w - 4)
                     let handleRect = CGRect(x: tx - 4, y: (h - 48) / 2, width: 8, height: 48)
                     context.fill(Path(roundedRect: handleRect, cornerRadius: 4), with: .color(.white))
                     // Grip lines
@@ -68,16 +70,8 @@ struct TimelineView: View {
                     }
                 }
 
-                // 6. Playhead
+                // 6. Playhead line (knob + scrub tooltip live in the ruler above)
                 let phX = CGFloat(currentTime / dur) * w
-                // Triangle knob
-                var tri = Path()
-                tri.move(to: CGPoint(x: phX, y: 8))
-                tri.addLine(to: CGPoint(x: phX - 6, y: 0))
-                tri.addLine(to: CGPoint(x: phX + 6, y: 0))
-                tri.closeSubpath()
-                context.fill(tri, with: .color(.accentColor))
-                // Vertical line
                 context.fill(Path(CGRect(x: phX - 1, y: 0, width: 2, height: h)), with: .color(.accentColor))
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -87,35 +81,48 @@ struct TimelineView: View {
                     .onChanged { value in
                         let dur = max(duration, 0.001)
                         if dragMode == .none {
-                            // Determine what was clicked
+                            // Determine what was clicked (handle positions match the clamped drawing)
                             let x = value.startLocation.x
-                            let trimLeftX = CGFloat(trimStart / dur) * w
-                            let trimRightX = CGFloat(trimEnd / dur) * w
+                            let trimLeftX = min(max(CGFloat(trimStart / dur) * w, 4), w - 4)
+                            let trimRightX = min(max(CGFloat(trimEnd / dur) * w, 4), w - 4)
                             let phX = CGFloat(currentTime / dur) * w
 
-                            if abs(x - trimLeftX) < 14 {
-                                dragMode = .trimLeft; dragInitialValue = trimStart
-                            } else if abs(x - trimRightX) < 14 {
-                                dragMode = .trimRight; dragInitialValue = trimEnd
+                            let leftDist = abs(x - trimLeftX)
+                            let rightDist = abs(x - trimRightX)
+                            if value.startLocation.y < 12 && abs(x - phX) < 10 {
+                                // Near the top, the playhead line wins even sitting on a trim handle
+                                dragMode = .playhead
+                            } else if min(leftDist, rightDist) < 16 {
+                                if leftDist <= rightDist {
+                                    dragMode = .trimLeft; dragInitialValue = trimStart
+                                } else {
+                                    dragMode = .trimRight; dragInitialValue = trimEnd
+                                }
                             } else {
                                 dragMode = .playhead
                             }
                         }
 
-                        let t = Double(value.location.x / w) * dur
+                        // Trim drags move by delta so the handle never jumps to the pointer
+                        let delta = Double(value.translation.width / w) * dur
                         switch dragMode {
                         case .trimLeft:
-                            trimStart = max(0, min(t, trimEnd - 0.5))
+                            trimStart = max(0, min(dragInitialValue + delta, trimEnd - 0.5))
                         case .trimRight:
-                            trimEnd = min(duration, max(t, trimStart + 0.5))
+                            trimEnd = min(duration, max(dragInitialValue + delta, trimStart + 0.5))
                         case .playhead:
+                            let t = Double(value.location.x / w) * dur
                             let clamped = max(trimStart, min(trimEnd, t))
                             currentTime = clamped
                             onSeek(clamped)
+                            isScrubbing = true
                         case .none: break
                         }
                     }
-                    .onEnded { _ in dragMode = .none }
+                    .onEnded { _ in
+                        dragMode = .none
+                        isScrubbing = false
+                    }
             )
         }
         .frame(height: 56)
@@ -145,7 +152,8 @@ struct PlayheadView: View {
     }
 }
 
-private struct Triangle: Shape {
+/// Downward-pointing triangle — playhead knob (also used by the time ruler)
+struct Triangle: Shape {
     func path(in rect: CGRect) -> Path {
         Path { p in
             p.move(to: CGPoint(x: rect.midX, y: rect.maxY))

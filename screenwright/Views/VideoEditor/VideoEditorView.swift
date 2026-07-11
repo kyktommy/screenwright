@@ -132,6 +132,7 @@ struct VideoEditorView: View {
     @State private var showClearConfirm = false
     @State private var isCropActive = false
     @State private var isCropEditing = false
+    @State private var isScrubbingPlayhead = false
     @Environment(\.openWindow) private var openWindow
 
     init(project: VideoProject) {
@@ -294,8 +295,14 @@ struct VideoEditorView: View {
                             }
                         }
 
-                        // Crop overlay (on top of annotations)
-                        if let cropRect = Binding($viewModel.project.cropRect) {
+                        // Crop overlay (on top of annotations). Nil-safe binding: the
+                        // rect can become nil mid-teardown when crop is toggled off,
+                        // and a force-unwrapping Binding($…) would crash the animation.
+                        if viewModel.project.cropRect != nil {
+                            let cropRect = Binding(
+                                get: { viewModel.project.cropRect ?? CGRect(x: 0, y: 0, width: 1, height: 1) },
+                                set: { viewModel.project.cropRect = $0 }
+                            )
                             if isCropActive {
                                 GeometryReader { playerGeo in
                                     let vf = videoContentFrame(in: playerGeo.size)
@@ -331,7 +338,15 @@ struct VideoEditorView: View {
                             // Time ruler
                             HStack(spacing: 0) {
                                 Spacer().frame(width: 80)
-                                TimeRulerView(duration: viewModel.duration)
+                                TimeRulerView(
+                                    duration: viewModel.duration,
+                                    currentTime: viewModel.currentTime,
+                                    onScrub: { t in
+                                        let clamped = max(viewModel.project.trimStart, min(viewModel.project.trimEnd, t))
+                                        viewModel.seek(to: clamped)
+                                    },
+                                    isScrubbing: isScrubbingPlayhead
+                                )
                                 Spacer().frame(width: 80)
                             }
                             .padding(.top, 8)
@@ -352,6 +367,7 @@ struct VideoEditorView: View {
                                     trimStart: $viewModel.project.trimStart,
                                     trimEnd: $viewModel.project.trimEnd,
                                     currentTime: $viewModel.currentTime,
+                                    isScrubbing: $isScrubbingPlayhead,
                                     duration: viewModel.duration,
                                     thumbnails: viewModel.thumbnails,
                                     onSeek: { viewModel.seek(to: $0) }
@@ -372,20 +388,6 @@ struct VideoEditorView: View {
                     }
                 }
                 .frame(minHeight: 120)
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .automatic) {
-                if isCropActive {
-                    Button {
-                        viewModel.project.cropRect = nil
-                        isCropActive = false
-                        isCropEditing = false
-                    } label: {
-                        Label("Clear Crop", systemImage: "xmark.circle")
-                    }
-                    .buttonStyle(.glass)
-                }
             }
         }
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
@@ -435,10 +437,13 @@ struct VideoEditorView: View {
         .onChange(of: annotationVM.drawVersion) { _, _ in
             viewModel.project.annotations = annotationVM.annotations
         }
-        // Initialize crop rect when crop is toggled on
+        // Initialize crop rect when crop is toggled on; clear it when toggled
+        // off at (near) full frame — dragging the edges back out removes the crop
         .onChange(of: isCropActive) { _, active in
             if active && viewModel.project.cropRect == nil {
                 viewModel.project.cropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+            } else if !active, viewModel.project.cropRect?.isCropApplied == false {
+                viewModel.project.cropRect = nil
             }
         }
         // When user selects an annotation tool, exit crop editing (keep scrim)

@@ -27,7 +27,7 @@ Open `screenwright.xcodeproj` in Xcode for full build/run/debug.
 - **Video recording** — same four sources; picking a source *arms* the session, then **Start** (in the floating HUD toolbox or the menu-bar item) runs a 3→2→1 countdown before capture. Non-activating HUD with timer + pause/stop (green Start, red Stop); the menu-bar item mirrors the phase and can start/stop too.
 - **Click ripples** — clicks are recorded (position + time) during full-screen/display/area capture and replayed as ripples, non-destructively: a toggle in the video editor shows them in preview and bakes them into export. Not baked into the raw recording.
 - **Annotation canvas** — Select, Arrow, Line, Brush (freehand), Rectangle, Ellipse, Blur/mosaic, Text. Color + stroke width, snapshot undo/redo, clear-all. Shared by screenshots, the video editor, and draw-on-screen.
-- **Video editor** — trim, aligned annotation timeline with drag-to-reorder (z-index), crop toggle, timed text overlays, click-ripple toggle, transport with trim-aware playback.
+- **Video editor** — trim, aligned annotation timeline with drag-to-reorder (z-index), ruler scrubbing with time tooltip, crop toggle, timed text overlays, click-ripple toggle, transport with trim-aware playback.
 - **Draw on Screen** — full-screen overlay to draw on the live desktop; Esc toggles draw ↔ click-through, double-Esc exits.
 - **Export** — images (JPEG/PNG, 1–3×, dynamic bounds that include overflow marks); video (MP4/MOV, quality presets, crop + annotations + text + click ripples baked in).
 - **File opening** — Dock drag, `onOpenURL`, and Pick panels; extension-routed to canvas or editor.
@@ -51,6 +51,9 @@ These are the non-obvious rules that, if broken, cause real bugs — most are sc
 - **Blur must be opaque and render under everything** (two-pass: blur first). It's redaction — a leaky or on-top blur is a privacy bug. Rebuild the mosaic cache on undo/move/resize.
 - **Arrow = shaft-with-shadow + head-without-shadow**, shaft shortened to the head base. A single shadowed path produces an internal seam in the head.
 - **Drag-to-reorder mutates the array once, on drop.** During drag use visual offsets only and key `ForEach` by UUID — mutating mid-drag brings back the oscillation bug.
+- **The playhead parks exactly on a trim handle** (playback clamps into the trim range), so scrubbing lives on the time ruler — a surface that can never grab a handle. Trim drags are delta-based (`initial + translation`, never snap-to-pointer) and hit-test to the *nearest* handle; handles draw clamped 4pt inward so they survive at 0/duration.
+- **SwiftUI `Canvas` clips to its bounds.** The ruler's playhead knob and scrub tooltip are `.overlay`s, not Canvas drawing — drawn in-canvas they get cut in half at the timeline edges.
+- **`Binding($someOptional)` force-unwraps on every read.** Nil-ing `cropRect` while the crop overlay animated out crashed the app. For any optional the UI can nil mid-teardown, hand-roll the binding with a safe fallback getter.
 - **Coordinate origin flips:** image export and Core Animation video render flip Y from SwiftUI's top-left. Get this wrong and annotations render upside down or mirrored.
 - **Video annotation list is reversed from the array** (top of list = frontmost). New annotations append to the array = appear on top.
 - **Draw-on-screen mode/key-window dance:** in draw mode the canvas panel is key (captures pointer + Esc); in normal mode it's click-through and the toolbar panel becomes key. Don't collapse these — the whole feature depends on which window owns the click.
@@ -77,6 +80,7 @@ The throughline: **capture is frequent and low-deliberation; markup is deliberat
 - **Direct manipulation.** Generous hit pads, distinct hover/selected states, direction-specific cursors. Users aim at the thing, not its 2px outline.
 - **One consistent "active" signal everywhere** — accent-filled shape + white glyph + morphing glass — for every tool, segment, and picker. Monospaced numerics for any live-updating value so digits don't jitter.
 - **Mode clarity when clicks are ambiguous.** Draw-on-screen color-codes its border (accent = drawing/armed, green = passive/click-through) and hides controls you can't use in the current mode.
+- **A tool never grows window chrome.** Activating crop changes nothing outside the toolbar; clearing it is dragging the edges back out, not a title-bar button. Escape hatches live on the same surface as the tool.
 - **Destructive actions are reversible.** Clear-all confirms and is undoable; the only deliberate one-way action is committed blur (by design — it's redaction).
 - **Sharing is one gesture, and reversible in bulk.** Drop into the Share tool → upload → link auto-copied (toast confirms). Sharing is opt-in (credentials required) and fully revocable: one "Delete All" removes everything Screenwright ever uploaded.
 - **Match the platform.** Filenames in the system save panel, `Alternate` file-handler rank (a utility, not a Preview replacement), immediate theme/visibility changes, 4pt spacing grid.
