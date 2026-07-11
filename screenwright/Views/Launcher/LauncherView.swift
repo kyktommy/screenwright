@@ -60,6 +60,7 @@ struct LauncherView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .hoverDarken(cornerRadius: 10, inset: 4)
                     Divider().frame(height: 48)
                     Button { handleAction(.cloudShare) } label: {
                         VStack(spacing: 6) {
@@ -74,6 +75,7 @@ struct LauncherView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .hoverDarken(cornerRadius: 10, inset: 4)
                     ForEach(0..<2, id: \.self) { _ in
                         Color.clear.frame(maxWidth: .infinity)
                     }
@@ -81,26 +83,23 @@ struct LauncherView: View {
                 .frame(height: 80)
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
             }
-
-            // Settings + Close
-            HStack {
-                Button { openSettings() } label: {
-                    Label("Settings", systemImage: "gearshape")
-                        .font(.system(size: 14))
-                }
-                .buttonStyle(.glass)
-
-                Spacer()
-
-                Button { hideLauncherWindow() } label: {
-                    Label("Close", systemImage: "xmark")
-                        .font(.system(size: 14))
-                }
-                .buttonStyle(.glass)
-            }
         }
-        .padding(20)
+        .padding([.horizontal, .bottom], 20)
+        .padding(.top, 48)
         .frame(width: 520)
+        .overlay(alignment: .top) {
+            // Close and Settings sit in the top corners, title-bar style.
+            HStack {
+                titleBarButton("xmark", help: "Close") { hideLauncherWindow() }
+                Spacer()
+                titleBarButton("gearshape", help: "Settings") { openSettings() }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 8)
+        }
+        // The hidden title bar still reserves a top safe area (~28pt) that pushes
+        // everything down; extend into it so the paddings above are the real gaps.
+        .ignoresSafeArea(edges: .top)
         .onKeyPress(.escape) {
             hideLauncherWindow()
             return .handled
@@ -169,14 +168,14 @@ struct LauncherView: View {
 
     /// Re-shows the launcher window after a capture flow. `bringToFront: false`
     /// is used when an editor is opening — the launcher drops behind it so focus
-    /// stays on the editor. Either way `.moveToActiveSpace` keeps the window on
+    /// stays on the editor. Either way `.canJoinAllSpaces` shows the window on
     /// the user's current desktop instead of switching Spaces to reach it.
     private func showLauncherWindow(bringToFront: Bool = true) {
         // In menu-bar mode the launcher is the popover; touching the hidden
         // WindowGroup window would yank the user back to its origin desktop.
         if isMenuBarMode { return }
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) else { return }
-        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.collectionBehavior.insert(.canJoinAllSpaces)
         if bringToFront {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -352,6 +351,22 @@ struct LauncherView: View {
 
     // MARK: - Launcher components
 
+    /// Plain secondary icon button for the launcher's top row (no glass — it
+    /// stands in for the hidden title-bar buttons).
+    @ViewBuilder
+    private func titleBarButton(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverDarken(cornerRadius: 8)
+        .help(help)
+    }
+
     @ViewBuilder
     private func highlightedTitle(_ text: String, color: Color) -> some View {
         Text(text)
@@ -386,9 +401,38 @@ struct LauncherView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .hoverDarken(cornerRadius: 10, inset: 4)
             }
         }
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+    }
+}
+
+// MARK: - Hover highlight
+
+/// 10% `primary` wash behind the button on hover (darkens in light mode,
+/// lightens in dark). `inset` pulls the highlight in from the button edges so
+/// it reads as a rounded pill inside segmented cells.
+private struct HoverDarken: ViewModifier {
+    let cornerRadius: CGFloat
+    var inset: CGFloat = 0
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .fill(.primary.opacity(hovering ? 0.2 : 0))
+                    .padding(inset)
+            )
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.1), value: hovering)
+    }
+}
+
+private extension View {
+    func hoverDarken(cornerRadius: CGFloat, inset: CGFloat = 0) -> some View {
+        modifier(HoverDarken(cornerRadius: cornerRadius, inset: inset))
     }
 }
 

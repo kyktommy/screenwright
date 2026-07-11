@@ -18,12 +18,18 @@ struct screenwrightApp: App {
                     appDelegate.appState = appState
                     RecordingCoordinator.shared.appState = appState
                     appDelegate.setupMenuBar(appState: appState)
-                    // Detach the launcher from the desktop it first opened on, so
-                    // it can never anchor a capture (or the user) back to that Space.
+                    // The launcher lives on every Space, so focusing it can never
+                    // switch the user to another desktop. No traffic lights — it's
+                    // a floating palette, dismissed with Esc, not a document window.
                     DispatchQueue.main.async {
                         NSApp.windows
                             .filter { $0.identifier?.rawValue.contains("launcher") == true }
-                            .forEach { $0.collectionBehavior.insert(.moveToActiveSpace) }
+                            .forEach { window in
+                                window.collectionBehavior.insert(.canJoinAllSpaces)
+                                for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                                    window.standardWindowButton(button)?.isHidden = true
+                                }
+                            }
                     }
                 }
         }
@@ -243,10 +249,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Dock mode (or menu bar hidden): use the floating window, following the
-        // user to the current Space rather than switching Spaces to reach it.
+        // Dock mode (or menu bar hidden): use the floating window. It joins all
+        // Spaces, so it appears on the current desktop instead of switching to one.
         if let launcher = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) {
-            launcher.collectionBehavior.insert(.moveToActiveSpace)
+            launcher.collectionBehavior.insert(.canJoinAllSpaces)
             launcher.makeKeyAndOrderFront(nil)
         } else {
             NotificationCenter.default.post(name: .showLauncher, object: nil)

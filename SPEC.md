@@ -11,22 +11,23 @@ This spec is organized **by module**. Each module states its rules directly, the
 
 ## Launcher
 
-The launcher is one compact 520pt-wide layout surfaced two ways: a `WindowGroup` window (dock mode) and a menu-bar popover (menu-bar mode). Three titled sections stacked vertically, then a footer.
+The launcher is one compact 520pt-wide layout surfaced two ways: a `WindowGroup` window (dock mode) and a menu-bar popover (menu-bar mode). Three titled sections stacked vertically in a chromeless window.
 
 **Rules**
 - Three sections, each with a hand-drawn-style highlighted title: **Screenshot** (yellow), **Video** (orange), **Tools** (green).
 - Screenshot and Video are each a **segmented row of 4 cells** divided by hairlines: `Area · Full/Screens · Window · Pick`.
 - The second cell is **Screens** (multi-display picker) when more than one display is connected, otherwise **Full** (capture the main display directly). Re-evaluated live on display change.
 - Tools section holds **Draw** and **Share** cells (Share opens the Cloudinary drop-to-upload window), with the remaining cells empty to keep the same 4-column rhythm as the rows above.
-- Footer: **Settings** (left) and **Close** (right), both glass buttons.
-- **Esc** closes the launcher.
-- **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window and follows the user to the active Space. After a capture, dock mode drops the launcher window *behind* the new editor; menu-bar mode leaves the popover dismissed and never touches the hidden window.
+- **No window chrome.** The traffic lights are hidden; plain **✕** (close, top-left) and **⚙** (settings, top-right) icons stand in, tucked into the top corners title-bar style. Only the visuals are gone — Esc and ⌘W still close the launcher.
+- Every cell and corner icon shows a **hover wash** — a `primary`-tinted highlight (darkens in light mode, lightens in dark), drawn as an inset rounded pill inside segmented cells so it doesn't clash with the row's corners.
+- **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window, which joins all Spaces so it appears on the current desktop instead of switching to one. After a capture, dock mode drops the launcher window *behind* the new editor; menu-bar mode leaves the popover dismissed and never touches the hidden window.
 
 **Why**
 - Capture is a *frequent, low-deliberation* action — the launcher must read in one glance and be one click deep. Grouping by output (screenshot / video / tools) and giving each the same four-verb vocabulary (Area, screen, Window, Pick) means the user learns the layout once and applies it everywhere.
 - Swapping the second cell between Full and Screens avoids a useless "pick from one screen" step on single-display Macs while still exposing multi-display capture when it's actually useful.
 - Keeping the Draw cell aligned to the same grid (rather than a full-width button) preserves the visual grammar even though the section has one action — consistency over density.
 - The popover is the canonical launcher in menu-bar mode because it structurally can't strand the user on another desktop, and because re-showing the persistent window would drag focus back to the Space it first opened on. Editors, by contrast, are pulled to *your* current desktop on open (see [Multi-window & Spaces](#multi-window--spaces)).
+- The launcher is a transient tool palette, not a document — minimize and zoom mean nothing, so the traffic lights are noise; hiding them and standing in quiet corner icons keeps the window all-content. One layout wrinkle earns a rule: a hidden title bar still *reserves* its ~28pt safe area, so the launcher ignores the top safe area — otherwise every top padding silently gains 28pt.
 
 ---
 
@@ -302,10 +303,10 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 **Rules**
 - Every editor-open (screenshot → canvas, video → editor, from any source or the file-open bridge) goes through `openEditorOnActiveSpace(matching:)`, not a bare `openWindow`.
 - The helper snapshots existing windows, opens the new one, then on the next tick pulls the newly created window to the active Space (`.moveToActiveSpace` + `makeKeyAndOrderFront`) and restores normal behavior shortly after so the editor stays where the user leaves it.
-- The launcher window is given `.moveToActiveSpace` at launch and is never re-shown in menu-bar mode.
+- The launcher window joins **all** Spaces (`.canJoinAllSpaces`) from launch and is never re-shown in menu-bar mode.
 
 **Why**
-- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space (and detaching the launcher so it can't act as an anchor) keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened, unlike the launcher which is a transient tool.
+- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops.
 
 ---
 
