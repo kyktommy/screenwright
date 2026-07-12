@@ -151,6 +151,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Only one instance of the app may run — a second launch (`open -n`, a
+    /// duplicated bundle copy) hands focus to the existing instance and quits
+    /// before any UI appears.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let current = NSRunningApplication.current
+        let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != current.processIdentifier }
+        if let other = existing.first {
+            other.activate()
+            NSApp.terminate(nil)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
         CGRequestScreenCaptureAccess()
@@ -347,7 +361,7 @@ final class MenuBarController: NSObject {
         popover.contentSize = NSSize(width: 520, height: 360)
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
-            rootView: LauncherView()
+            rootView: LauncherView(topInset: 32)
                 .permissionOverlay()
                 .environment(appState)
                 .background(.regularMaterial)

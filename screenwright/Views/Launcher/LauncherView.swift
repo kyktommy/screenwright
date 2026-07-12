@@ -5,6 +5,12 @@ import ScreenCaptureKit
 import AVFoundation
 
 struct LauncherView: View {
+    /// Top inset for chromeless hosts (the menu-bar popover), standing in for
+    /// the window's hidden-title-bar safe area — it keeps the ✕/⚙ row on its
+    /// own strip above the content. The window leaves it 0 and uses the safe
+    /// area itself.
+    var topInset: CGFloat = 0
+
     @Environment(AppState.self) private var appState
     @Environment(\.openWindow) private var openWindow
 
@@ -15,49 +21,12 @@ struct LauncherView: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        VStack(spacing: 16) {
-            // Screenshot section
-            VStack(spacing: 8) {
-                highlightedTitle("Screenshot", color: .yellow)
-                segmentedRow([
-                    ("rectangle.dashed", "Area", { handleAction(.imageArea) }),
-                    hasMultipleScreens
-                        ? ("display.2", "Screens", { handleAction(.imageScreenPicker) })
-                        : ("rectangle.inset.filled", "Full", { handleAction(.imageFullscreen) }),
-                    ("macwindow", "Window", { handleAction(.imageWindow) }),
-                    ("app.dashed", "App", { handleAction(.imageApp) }),
-                ])
-            }
-
-            // Video section
-            VStack(spacing: 8) {
-                highlightedTitle("Video", color: .orange)
-                segmentedRow([
-                    ("rectangle.dashed.badge.record", "Area", { handleAction(.videoArea) }),
-                    hasMultipleScreens
-                        ? ("display.2", "Screens", { handleAction(.videoScreenPicker) })
-                        : ("rectangle.inset.filled.badge.record", "Full", { handleAction(.videoFullscreen) }),
-                    ("macwindow.badge.plus", "Window", { handleAction(.videoWindow) }),
-                    ("app.badge", "App", { handleAction(.videoApp) }),
-                ])
-            }
-
-            // Tools section — empty trailing cell keeps the 4-cell grid of the
-            // rows above.
-            VStack(spacing: 8) {
-                highlightedTitle("Tools", color: .green)
-                segmentedRow([
-                    ("pencil.tip.crop.circle", "Draw", { handleAction(.drawMode) }),
-                    ("square.and.arrow.up.on.square", "Share", { handleAction(.cloudShare) }),
-                    ("folder", "Pick", { handleAction(.pickFile) }),
-                ], emptyCells: 1)
-            }
-        }
-        .padding([.horizontal, .bottom], 20)
-        .padding(.top, 48)
-        .frame(width: 520)
-        .overlay(alignment: .top) {
-            // Close and Settings sit in the top corners, title-bar style.
+        ZStack(alignment: .top) {
+            launcherContent
+                .padding(.top, topInset)
+            // Close and Settings sit in the top corners, title-bar style. Only
+            // this layer ignores the top safe area, so the buttons ride in the
+            // title-bar strip of the window (a no-op in the popover).
             HStack {
                 titleBarButton("xmark", help: "Close") { hideLauncherWindow() }
                 Spacer()
@@ -65,10 +34,10 @@ struct LauncherView: View {
             }
             .padding(.horizontal, 8)
             .padding(.top, 8)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(edges: .top)
         }
-        // The hidden title bar still reserves a top safe area (~28pt) that pushes
-        // everything down; extend into it so the paddings above are the real gaps.
-        .ignoresSafeArea(edges: .top)
+        .frame(width: 520)
         .onKeyPress(.escape) {
             hideLauncherWindow()
             return .handled
@@ -96,6 +65,53 @@ struct LauncherView: View {
                 }
             }
         }
+    }
+
+    /// The hidden title bar reserves a ~30pt top safe area. The content
+    /// *respects* it — the strip is the top gap — so the window's ideal height
+    /// equals the visible content and no dead space is left at the bottom.
+    /// (Ignoring the safe area kept the reservation in the ideal height, which
+    /// surfaced as an unfilled strip below the last row.)
+    private var launcherContent: some View {
+        VStack(spacing: 16) {
+            // Screenshot section
+            VStack(spacing: 12) {
+                highlightedTitle("Screenshot", color: .yellow)
+                segmentedRow([
+                    ("rectangle.dashed", "Area", { handleAction(.imageArea) }),
+                    hasMultipleScreens
+                        ? ("display.2", "Screens", { handleAction(.imageScreenPicker) })
+                        : ("rectangle.inset.filled", "Full", { handleAction(.imageFullscreen) }),
+                    ("macwindow", "Window", { handleAction(.imageWindow) }),
+                    ("app.dashed", "App", { handleAction(.imageApp) }),
+                ])
+            }
+
+            // Video section
+            VStack(spacing: 12) {
+                highlightedTitle("Video", color: .orange)
+                segmentedRow([
+                    ("rectangle.dashed.badge.record", "Area", { handleAction(.videoArea) }),
+                    hasMultipleScreens
+                        ? ("display.2", "Screens", { handleAction(.videoScreenPicker) })
+                        : ("rectangle.inset.filled.badge.record", "Full", { handleAction(.videoFullscreen) }),
+                    ("macwindow", "Window", { handleAction(.videoWindow) }),
+                    ("app.dashed", "App", { handleAction(.videoApp) }),
+                ], recordBadge: true)
+            }
+
+            // Tools section — empty trailing cell keeps the 4-cell grid of the
+            // rows above.
+            VStack(spacing: 12) {
+                highlightedTitle("Tools", color: .green)
+                segmentedRow([
+                    ("pencil.tip.crop.circle", "Draw", { handleAction(.drawMode) }),
+                    ("folder", "Import", { handleAction(.pickFile) }),
+                    ("square.and.arrow.up.on.square", "Share", { handleAction(.cloudShare) }),
+                ], emptyCells: 1)
+            }
+        }
+        .padding([.horizontal, .bottom], 20)
     }
 
     private func handleDroppedFile(_ url: URL) {
@@ -301,9 +317,11 @@ struct LauncherView: View {
     }
 
     /// `emptyCells` appends dividerless clear cells so a partial row keeps the
-    /// same cell width as the full 4-cell rows.
+    /// same cell width as the full 4-cell rows. `recordBadge` marks the Video
+    /// row, which reuses the Screenshot icons: symbols with a genuine
+    /// `.badge.record` variant use it, the rest get `RecordBadge`'s replica.
     @ViewBuilder
-    private func segmentedRow(_ items: [(icon: String, title: String, action: () -> Void)], emptyCells: Int = 0) -> some View {
+    private func segmentedRow(_ items: [(icon: String, title: String, action: () -> Void)], emptyCells: Int = 0, recordBadge: Bool = false) -> some View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { i in
                 if i > 0 {
@@ -314,12 +332,12 @@ struct LauncherView: View {
                         Image(systemName: items[i].icon)
                             .font(.system(size: 28))
                             .symbolRenderingMode(.monochrome)
+                            .modifier(RecordBadge(enabled: recordBadge && !items[i].icon.hasSuffix(".badge.record")))
                             .frame(height: 32)
                         Text(items[i].title)
                             .font(.system(size: 13))
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 80)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -329,7 +347,43 @@ struct LauncherView: View {
                 Color.clear.frame(maxWidth: .infinity)
             }
         }
+        // Height is fixed on the row, not the buttons, so every group is the
+        // same height no matter what its cells contain.
+        .frame(height: 80)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+    }
+}
+
+// MARK: - Record badge
+
+/// Replicates SF Symbols' `.badge.record` variant on symbols that lack one:
+/// the base glyph is knocked out under the badge, then the record dot draws in
+/// its place. Sizes/offsets are matched by eye to
+/// `rectangle.dashed.badge.record` at the launcher's 28pt icon size.
+private struct RecordBadge: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .mask(alignment: .bottomTrailing) {
+                    Rectangle()
+                        .overlay(alignment: .bottomTrailing) {
+                            Circle()
+                                .frame(width: 19, height: 19)
+                                .offset(x: 9, y: 5)
+                                .blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "circle.inset.filled")
+                        .font(.system(size: 15, weight: .heavy))
+                        .offset(x: 7, y: 3)
+                }
+        } else {
+            content
+        }
     }
 }
 

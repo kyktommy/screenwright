@@ -17,17 +17,18 @@ The launcher is one compact 520pt-wide layout surfaced two ways: a `WindowGroup`
 - Three sections, each with a hand-drawn-style highlighted title: **Screenshot** (yellow), **Video** (orange), **Tools** (green).
 - Screenshot and Video are each a **segmented row of 4 cells** divided by hairlines: `Area · Full/Screens · Window · App`.
 - The second cell is **Screens** (multi-display picker) when more than one display is connected, otherwise **Full** (capture the main display directly). Re-evaluated live on display change.
-- Tools section holds **Draw**, **Share** (the Cloudinary drop-to-upload window), and **Pick** (one file picker for images *and* videos, routed by extension to the right editor), with the last cell empty to keep the same 4-column rhythm as the rows above.
-- **No window chrome.** The traffic lights are hidden; plain **✕** (close, top-left) and **⚙** (settings, top-right) icons stand in, tucked into the top corners title-bar style. Only the visuals are gone — Esc and ⌘W still close the launcher.
+- The Video row reuses the **same glyphs** as the Screenshot row, each with a record dot in the bottom-right corner — the genuine `.badge.record` symbol variant where SF Symbols has one, a hand-matched replica (`RecordBadge`) elsewhere, with the base glyph knocked out under the dot just like the real variants.
+- Tools section holds **Draw**, **Import** (one file picker for images *and* videos, routed by extension to the right editor), and **Share** (the Cloudinary drop-to-upload window), with the last cell empty to keep the same 4-column rhythm as the rows above.
+- **No window chrome.** The traffic lights are hidden; plain **✕** (close, top-left) and **⚙** (settings, top-right) icons stand in, tucked into the top corners title-bar style on their own strip above the content. Only the visuals are gone — Esc and ⌘W still close the launcher.
 - Every cell and corner icon shows a **hover wash** — a `primary`-tinted highlight (darkens in light mode, lightens in dark), drawn as an inset rounded pill inside segmented cells so it doesn't clash with the row's corners.
 - **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window, which joins all Spaces so it appears on the current desktop instead of switching to one. After a capture, dock mode drops the launcher window *behind* the new editor and brings it back to the front when the last editor closes (a dock-icon click does the same when neither launcher nor editor is visible); menu-bar mode leaves the popover dismissed and keeps the window hidden.
 
 **Why**
-- Capture is a *frequent, low-deliberation* action — the launcher must read in one glance and be one click deep. Grouping by output (screenshot / video / tools) and giving each the same four-verb vocabulary (Area, screen, Window, App) means the user learns the layout once and applies it everywhere; file import isn't a capture, so Pick lives with the Tools.
+- Capture is a *frequent, low-deliberation* action — the launcher must read in one glance and be one click deep. Grouping by output (screenshot / video / tools) and giving each the same four-verb vocabulary (Area, screen, Window, App) means the user learns the layout once and applies it everywhere; the Video row wearing the Screenshot glyphs plus a record dot keeps that verb→glyph pairing one-to-one across sections. File import isn't a capture, so Import lives with the Tools.
 - Swapping the second cell between Full and Screens avoids a useless "pick from one screen" step on single-display Macs while still exposing multi-display capture when it's actually useful.
 - Keeping the Draw cell aligned to the same grid (rather than a full-width button) preserves the visual grammar even though the section has one action — consistency over density.
 - The popover is the canonical launcher in menu-bar mode because it structurally can't strand the user on another desktop, and because re-showing the persistent window would drag focus back to the Space it first opened on. Editors, by contrast, are pulled to *your* current desktop on open (see [Multi-window & Spaces](#multi-window--spaces)).
-- The launcher is a transient tool palette, not a document — minimize and zoom mean nothing, so the traffic lights are noise; hiding them and standing in quiet corner icons keeps the window all-content. One layout wrinkle earns a rule: a hidden title bar still *reserves* its ~28pt safe area, so the launcher ignores the top safe area — otherwise every top padding silently gains 28pt.
+- The launcher is a transient tool palette, not a document — minimize and zoom mean nothing, so the traffic lights are noise; hiding them and standing in quiet corner icons keeps the window all-content. One layout wrinkle earns a rule: a hidden title bar still *reserves* its ~32pt safe area, and the window's ideal height always includes that reservation — so the content must *respect* the safe area (the strip is the top gap; only the ✕/⚙ layer ignores it). Ignoring it for the whole launcher moved the content up but left the reservation as a dead band at the bottom, which `.windowResizability(.contentSize)` then enforced. The popover has no safe area, so it passes a fixed `topInset` to reproduce the strip.
 
 ---
 
@@ -63,7 +64,7 @@ Five sources, all producing a `ScreenshotProject` (a `CGImage`) that opens in th
 - Capture composites **all** of the app's layer-0 on-screen windows on the display hosting most of their area, on a clear background with window shadows ignored, then crops to the **alpha bounding box** of the rendered pixels plus 16pt of transparent padding.
 - The content filter includes those *windows*, not the application — an app-level include would also draw the app's status-item and menu-bar windows at the top of the display.
 
-### Pick (file import)
+### Import (file picker)
 
 **Rules**
 - Lives in the **Tools** row, not the capture rows: one `NSOpenPanel` (single selection) accepting both image (PNG/JPEG/HEIC/TIFF/BMP/GIF/WebP) and video types, routed by extension — image → annotation canvas, video → video editor.
@@ -296,7 +297,7 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 ## File Opening
 
 **Rules**
-- Three paths: Dock drag (`application(_:open:)`), `onOpenURL`, and the Tools → Pick panel.
+- Three paths: Dock drag (`application(_:open:)`), `onOpenURL`, and the Tools → Import panel.
 - Routing is by extension — images (png/jpg/jpeg/heic/tiff/bmp/gif/webp) → annotation canvas; videos (mov/mp4/m4v/avi/mkv) → video editor.
 - AppKit→SwiftUI handoff goes through `NotificationCenter` (the delegate can't reach `@Environment(\.openWindow)` directly).
 - `Info.plist` declares the types as `Viewer` / `LSHandlerRank: Alternate`. Multiple editor windows coexist.
@@ -313,9 +314,10 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 - The helper snapshots existing windows, opens the new one, then on the next tick pulls the newly created window to the active Space (`.moveToActiveSpace` + `makeKeyAndOrderFront`) and restores normal behavior shortly after so the editor stays where the user leaves it.
 - The launcher window joins **all** Spaces (`.canJoinAllSpaces`) from launch. It is a **Dock-mode surface**: every auto-show routes through one `showLauncherWindow`, which no-ops unless Dock is enabled and keeps exactly one launcher window (closing strays). It fires behind every editor open, in front when the last editor closes, and on a dock-icon click when neither launcher nor editor is visible — checked against those windows explicitly, since AppKit's `hasVisibleWindows` counts Settings. The reopen handler returns false after reusing the window, else SwiftUI spawns a duplicate.
 - In menu-bar-only mode the window stays hidden (`applyDisplayMode` enforces it) and the popover is never auto-shown — only an explicit summon (status item / shortcut) opens it.
+- **One instance only.** A second launch (`open -n`, a duplicated bundle copy) activates the running instance and terminates itself in `applicationWillFinishLaunching`, before any UI appears.
 
 **Why**
-- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops. The launcher returning on its own makes "close the editor, capture again" a zero-click loop in dock mode; gating every auto-show behind the Dock setting keeps menu-bar-only mode silent.
+- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops. The launcher returning on its own makes "close the editor, capture again" a zero-click loop in dock mode; gating every auto-show behind the Dock setting keeps menu-bar-only mode silent. Two live instances would mean two menu-bar items, two shortcut monitors, and two apps fighting over the one launcher window — a duplicate launch hands off to the existing instance instead.
 
 ---
 
@@ -379,5 +381,5 @@ This section is intentionally about *patterns and intent*, not color values.
 ### Sandbox & entitlements
 
 - App sandbox **on**. `ENABLE_USER_SELECTED_FILES = readwrite` for save/open panels. `com.apple.security.network.client` for Cloudinary (without it every `URLSession` call fails silently).
-- `NSScreenCaptureUsageDescription` present; `CGRequestScreenCaptureAccess()` called at launch. Debug builds reset TCC (`tccutil reset ScreenCapture`) so the prompt reappears after a clean build.
+- `NSScreenCaptureUsageDescription` present; `CGRequestScreenCaptureAccess()` called at launch (Debug only). Debug builds reset TCC (`tccutil reset ScreenCapture` + `ListenEvent`) so the prompt reappears after a clean build — the reset also drops the app from the System Settings privacy lists entirely until it re-requests on the next launch.
 - Cloudinary credentials are stored in the **Keychain**; leftover export/upload temp files are purged at launch.
