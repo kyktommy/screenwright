@@ -25,7 +25,7 @@ struct LauncherView: View {
                         ? ("display.2", "Screens", { handleAction(.imageScreenPicker) })
                         : ("rectangle.inset.filled", "Full", { handleAction(.imageFullscreen) }),
                     ("macwindow", "Window", { handleAction(.imageWindow) }),
-                    ("photo.on.rectangle", "Pick", { handleAction(.imagePick) }),
+                    ("app.dashed", "App", { handleAction(.imageApp) }),
                 ])
             }
 
@@ -38,50 +38,19 @@ struct LauncherView: View {
                         ? ("display.2", "Screens", { handleAction(.videoScreenPicker) })
                         : ("rectangle.inset.filled.badge.record", "Full", { handleAction(.videoFullscreen) }),
                     ("macwindow.badge.plus", "Window", { handleAction(.videoWindow) }),
-                    ("film.stack", "Pick", { handleAction(.videoPick) }),
+                    ("app.badge", "App", { handleAction(.videoApp) }),
                 ])
             }
 
-            // Tools section — Draw occupies the first quarter, matching the
-            // 4-cell grid of the rows above.
+            // Tools section — empty trailing cell keeps the 4-cell grid of the
+            // rows above.
             VStack(spacing: 8) {
                 highlightedTitle("Tools", color: .green)
-                HStack(spacing: 0) {
-                    Button { handleAction(.drawMode) } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: "pencil.tip.crop.circle")
-                                .font(.system(size: 28))
-                                .symbolRenderingMode(.monochrome)
-                                .frame(height: 32)
-                            Text("Draw").font(.system(size: 13))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 80)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .hoverDarken(cornerRadius: 10, inset: 4)
-                    Divider().frame(height: 48)
-                    Button { handleAction(.cloudShare) } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: "square.and.arrow.up.on.square")
-                                .font(.system(size: 28))
-                                .symbolRenderingMode(.monochrome)
-                                .frame(height: 32)
-                            Text("Share").font(.system(size: 13))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 80)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .hoverDarken(cornerRadius: 10, inset: 4)
-                    ForEach(0..<2, id: \.self) { _ in
-                        Color.clear.frame(maxWidth: .infinity)
-                    }
-                }
-                .frame(height: 80)
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+                segmentedRow([
+                    ("pencil.tip.crop.circle", "Draw", { handleAction(.drawMode) }),
+                    ("square.and.arrow.up.on.square", "Share", { handleAction(.cloudShare) }),
+                    ("folder", "Pick", { handleAction(.pickFile) }),
+                ], emptyCells: 1)
             }
         }
         .padding([.horizontal, .bottom], 20)
@@ -157,33 +126,6 @@ struct LauncherView: View {
             .forEach { $0.orderOut(nil) }
     }
 
-    /// True when the app runs as a menu-bar utility (no dock icon). In this mode
-    /// the launcher *is* the popover, so the WindowGroup launcher window must stay
-    /// hidden — re-showing it would drag the user to its origin desktop.
-    private var isMenuBarMode: Bool {
-        let showInDock = UserDefaults.standard.object(forKey: "displayModeDock") as? Bool ?? false
-        let showInMenu = UserDefaults.standard.object(forKey: "displayModeMenu") as? Bool ?? true
-        return !showInDock && showInMenu
-    }
-
-    /// Re-shows the launcher window after a capture flow. `bringToFront: false`
-    /// is used when an editor is opening — the launcher drops behind it so focus
-    /// stays on the editor. Either way `.canJoinAllSpaces` shows the window on
-    /// the user's current desktop instead of switching Spaces to reach it.
-    private func showLauncherWindow(bringToFront: Bool = true) {
-        // In menu-bar mode the launcher is the popover; touching the hidden
-        // WindowGroup window would yank the user back to its origin desktop.
-        if isMenuBarMode { return }
-        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.contains("launcher") == true }) else { return }
-        window.collectionBehavior.insert(.canJoinAllSpaces)
-        if bringToFront {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-        } else {
-            window.orderBack(nil)
-        }
-    }
-
     private func handleAction(_ action: LaunchAction) {
         // Exit any active area-selection overlay so its dark scrim doesn't
         // linger when switching to a different capture mode.
@@ -193,13 +135,14 @@ struct LauncherView: View {
         case .imageFullscreen:     captureFullscreen()
         case .imageScreenPicker:   openWindow(id: "screenPicker", value: CaptureType.image)
         case .imageWindow:         openWindow(id: "windowPicker", value: CaptureType.image)
-        case .imagePick:           pickImageFile()
+        case .imageApp:            openWindow(id: "appPicker", value: CaptureType.image)
         case .imageArea:           openAreaSelectionForImage()
         case .videoFullscreen:     startVideoRecording(source: .fullscreen)
         case .videoScreenPicker:   openWindow(id: "screenPicker", value: CaptureType.video)
         case .videoArea:           openAreaSelectionForVideo()
         case .videoWindow:         openWindow(id: "windowPicker", value: CaptureType.video)
-        case .videoPick:           pickVideoFile()
+        case .videoApp:            openWindow(id: "appPicker", value: CaptureType.video)
+        case .pickFile:            pickFile()
         case .drawMode:
             if NSScreen.screens.count > 1 {
                 openWindow(id: "screenPicker", value: CaptureType.draw)
@@ -241,12 +184,11 @@ struct LauncherView: View {
                         let image = try await service.captureArea(selection.rect, displayID: selection.displayID)
                         let project = ScreenshotProject(image: image)
                         self.appState.addScreenshotProject(project)
-                        self.showLauncherWindow(bringToFront: false)
                         openEditorOnActiveSpace(matching: "annotation") {
                             self.openWindow(id: "annotation", value: project.id)
                         }
                     } catch {
-                        self.showLauncherWindow()
+                        showLauncherWindow()
                         self.showCaptureError(error)
                     }
                 }
@@ -255,21 +197,21 @@ struct LauncherView: View {
         )
     }
 
-    private func pickImageFile() {
+    // MARK: - File pick
+
+    /// One picker for both media kinds — the chosen file routes by extension
+    /// through `openFile` (image → annotation canvas, video → video editor).
+    private func pickFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff, .bmp]
+        panel.allowedContentTypes = [
+            .png, .jpeg, .heic, .tiff, .bmp, .gif, .webP,
+            .movie, .mpeg4Movie, .quickTimeMovie,
+        ]
         panel.allowsMultipleSelection = false
-        panel.message = "Choose an image to annotate"
+        panel.message = "Choose an image or video to edit"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            guard let nsImage = NSImage(contentsOf: url),
-                  let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
-            else { return }
-            let project = ScreenshotProject(image: cgImage)
-            self.appState.addScreenshotProject(project)
-            openEditorOnActiveSpace(matching: "annotation") {
-                self.openWindow(id: "annotation", value: project.id)
-            }
+            openFile(url, appState: appState)
         }
     }
 
@@ -292,8 +234,6 @@ struct LauncherView: View {
                 }
             },
             onFinished: { url in
-                // Keep the launcher behind so focus lands on the editor when it opens.
-                showLauncherWindow(bringToFront: false)
                 let clicks = RecordingCoordinator.shared.recordingService.recordedClicks
                 Task {
                     let asset = AVURLAsset(url: url)
@@ -320,26 +260,6 @@ struct LauncherView: View {
             },
             onCancel: { showLauncherWindow() }
         )
-    }
-
-    private func pickVideoFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose a video to edit"
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task {
-                let asset = AVURLAsset(url: url)
-                if let dur = try? await asset.load(.duration) {
-                    let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
-                    self.appState.addVideoProject(project)
-                    openEditorOnActiveSpace(matching: "videoEditor") {
-                        self.openWindow(id: "videoEditor", value: project.id)
-                    }
-                }
-            }
-        }
     }
 
     // MARK: - Error display
@@ -380,8 +300,10 @@ struct LauncherView: View {
             )
     }
 
+    /// `emptyCells` appends dividerless clear cells so a partial row keeps the
+    /// same cell width as the full 4-cell rows.
     @ViewBuilder
-    private func segmentedRow(_ items: [(icon: String, title: String, action: () -> Void)]) -> some View {
+    private func segmentedRow(_ items: [(icon: String, title: String, action: () -> Void)], emptyCells: Int = 0) -> some View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { i in
                 if i > 0 {
@@ -402,6 +324,9 @@ struct LauncherView: View {
                 }
                 .buttonStyle(.plain)
                 .hoverDarken(cornerRadius: 10, inset: 4)
+            }
+            ForEach(0..<emptyCells, id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity)
             }
         }
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
@@ -445,7 +370,7 @@ private enum VideoSource {
 }
 
 enum LaunchAction {
-    case imageArea, imageFullscreen, imageScreenPicker, imageWindow, imagePick
-    case videoArea, videoFullscreen, videoScreenPicker, videoWindow, videoPick
-    case drawMode, cloudShare
+    case imageArea, imageFullscreen, imageScreenPicker, imageWindow, imageApp
+    case videoArea, videoFullscreen, videoScreenPicker, videoWindow, videoApp
+    case drawMode, cloudShare, pickFile
 }

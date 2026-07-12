@@ -45,6 +45,19 @@ final class VideoRecordingService: NSObject {
         try await startRecording(filter: filter, size: CGSize(width: display.width, height: display.height))
     }
 
+    func startApplicationRecording(_ app: SCRunningApplication) async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let windows = ScreenCaptureService.onScreenWindows(of: app, in: content)
+        guard let display = ScreenCaptureService.displayHostingMostArea(of: windows, in: content) else {
+            throw CaptureError.captureFailed("\(app.applicationName) has no visible windows to record.")
+        }
+        // Output is display-sized (only the app's windows are drawn), so the
+        // display→video click mapping stays valid — unlike window capture.
+        startClickRecording(display: display, areaRect: nil)
+        let filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
+        try await startRecording(filter: filter, size: CGSize(width: display.width, height: display.height))
+    }
+
     func startWindowRecording(_ window: SCWindow) async throws {
         // Click ripples aren't recorded for window capture — a moving/resizing window
         // makes screen→video click mapping unreliable.

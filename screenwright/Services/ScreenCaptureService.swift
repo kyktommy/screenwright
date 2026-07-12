@@ -117,6 +117,110 @@ actor ScreenCaptureService {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
+    // MARK: - Application capture
+
+    /// Screenshot of every on-screen window of one application, composited on the
+    /// display hosting most of them and cropped tight around the windows.
+    func captureApplication(_ app: SCRunningApplication) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let windows = Self.onScreenWindows(of: app, in: content)
+        guard let display = Self.displayHostingMostArea(of: windows, in: content) else {
+            throw CaptureError.captureFailed("\(app.applicationName) has no visible windows to capture.")
+        }
+
+        // Include the app's document windows only — an app-level filter would
+        // also render its status-item and menu-bar windows at the display top.
+        let filter = SCContentFilter(display: display, including: windows)
+        let config = SCStreamConfiguration()
+        config.width = display.width * 2
+        config.height = display.height * 2
+        config.scalesToFit = false
+        config.ignoreShadowsDisplay = true
+        // .clear is a singleton — backgroundColor is unowned(unsafe), so a
+        // freshly created CGColor here would dangle before the capture reads it.
+        config.backgroundColor = .clear
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+
+        // Crop from the rendered pixels, not the SCWindow frames — frame-based
+        // math mis-mapped coordinate spaces and cropped off window tops. Only
+        // the included windows are drawn on a clear background, so the alpha
+        // bounding box is exactly the app.
+        guard let bounds = Self.opaqueBounds(of: image) else { return image }
+        let padded = bounds
+            .insetBy(dx: -Self.appCropPadding, dy: -Self.appCropPadding)
+            .intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let cropped = image.cropping(to: padded) else { return image }
+        return cropped
+    }
+
+    /// Transparent breathing room around the app crop — 16pt at the 2× capture scale.
+    private static let appCropPadding: CGFloat = 32
+
+    /// Bounding box (image coordinates, top-left origin) of all pixels with
+    /// non-zero alpha, or nil if the image is fully transparent or unreadable.
+    private static func opaqueBounds(of image: CGImage) -> CGRect? {
+        let width = image.width, height = image.height
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let data = ctx.data else { return nil }
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        func alpha(_ x: Int, _ row: Int) -> UInt8 { pixels[row + x * 4 + 3] }
+
+        var minX = width, maxX = -1, minY = height, maxY = -1
+        for y in 0..<height {
+            let row = y * width * 4
+            guard let first = (0..<width).first(where: { alpha($0, row) != 0 }) else { continue }
+            let last: Int = (first..<width).last(where: { alpha($0, row) != 0 }) ?? first
+            minX = min(minX, first)
+            maxX = max(maxX, last)
+            if minY == height { minY = y }
+            maxY = y
+        }
+        guard maxY >= 0 else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+    }
+
+    /// Running applications with at least one capturable on-screen window,
+    /// excluding this app and system UI processes.
+    func fetchCapturableApplications() async throws -> [AppCaptureInfo] {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let ownBundleID = Bundle.main.bundleIdentifier ?? ""
+        var byPID: [pid_t: (app: SCRunningApplication, count: Int)] = [:]
+        for window in content.windows {
+            guard window.isOnScreen, window.windowLayer == 0,
+                  let app = window.owningApplication,
+                  !app.applicationName.isEmpty,
+                  app.bundleIdentifier != ownBundleID,
+                  !Self.isSystemProcess(app.bundleIdentifier) else { continue }
+            byPID[app.processID, default: (app, 0)].count += 1
+        }
+        return byPID.values
+            .map { AppCaptureInfo(scApp: $0.app, name: $0.app.applicationName, windowCount: $0.count) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    static func onScreenWindows(of app: SCRunningApplication, in content: SCShareableContent) -> [SCWindow] {
+        content.windows.filter {
+            $0.owningApplication?.processID == app.processID && $0.isOnScreen && $0.windowLayer == 0
+        }
+    }
+
+    /// The display containing the largest total area of the given windows.
+    static func displayHostingMostArea(of windows: [SCWindow], in content: SCShareableContent) -> SCDisplay? {
+        guard !windows.isEmpty else { return nil }
+        func area(on display: SCDisplay) -> CGFloat {
+            windows.reduce(0) { sum, window in
+                let overlap = window.frame.intersection(display.frame)
+                return sum + (overlap.isEmpty ? 0 : overlap.width * overlap.height)
+            }
+        }
+        return content.displays.max { area(on: $0) < area(on: $1) }
+    }
+
     // MARK: - Window enumeration
 
     func fetchOpenWindows() async throws -> [WindowInfo] {
@@ -153,6 +257,14 @@ struct DisplayInfo: Identifiable {
     let isMain: Bool
     let width: Int
     let height: Int
+}
+
+// Sendable wrapper for a capturable application (safe to pass across actor boundaries)
+struct AppCaptureInfo: Identifiable, Sendable {
+    var id: pid_t { scApp.processID }
+    let scApp: SCRunningApplication
+    let name: String
+    let windowCount: Int
 }
 
 // Sendable wrapper for window info (safe to pass across actor boundaries)

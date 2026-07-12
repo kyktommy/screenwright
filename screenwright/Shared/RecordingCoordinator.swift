@@ -48,6 +48,7 @@ final class RecordingCoordinator {
         state.phase = .armed
         state.recordingRect = rect
         appState.recordingState = state
+        phaseDidChange()
 
         service.onFinished = { [weak self] url in
             guard let self else { return }
@@ -68,18 +69,22 @@ final class RecordingCoordinator {
         )
     }
 
-    /// User pressed Start (HUD or menu bar): run 3 → 2 → 1, then begin capture.
+    /// User pressed Start (HUD or menu bar): run 3 → 2 → 1 (unless disabled in
+    /// Settings), then begin capture.
     func start() {
         guard let appState, appState.recordingState?.phase == .armed else { return }
+        let countdownEnabled = UserDefaults.standard.object(forKey: "videoCountdownEnabled") as? Bool ?? true
         countdownTask = Task {
-            for n in stride(from: 3, through: 1, by: -1) {
+            for n in stride(from: 3, through: 1, by: -1) where countdownEnabled {
                 appState.recordingState?.phase = .countdown(n)
+                phaseDidChange()
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { return }
             }
             do {
                 try await beginCapture?()
                 appState.recordingState?.phase = .recording
+                phaseDidChange()
             } catch {
                 teardown()
                 presentError(error)
@@ -99,6 +104,7 @@ final class RecordingCoordinator {
         case .paused:    appState.recordingState?.phase = .recording
         default:         break
         }
+        phaseDidChange()
     }
 
     // MARK: - Teardown
@@ -109,6 +115,14 @@ final class RecordingCoordinator {
         cancelCountdown()
         appState?.recordingState = nil
         hud.hide()
+        phaseDidChange()
+    }
+
+    /// Deterministic redraw signal for the menu-bar item. It used to observe the
+    /// phase via `withObservationTracking`, but the re-arm chain could miss the
+    /// final transition and leave a stuck Stop button after a recording ended.
+    private func phaseDidChange() {
+        NotificationCenter.default.post(name: .recordingPhaseChanged, object: nil)
     }
 
     private func cancelCountdown() {

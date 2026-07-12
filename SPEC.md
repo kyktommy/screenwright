@@ -15,15 +15,15 @@ The launcher is one compact 520pt-wide layout surfaced two ways: a `WindowGroup`
 
 **Rules**
 - Three sections, each with a hand-drawn-style highlighted title: **Screenshot** (yellow), **Video** (orange), **Tools** (green).
-- Screenshot and Video are each a **segmented row of 4 cells** divided by hairlines: `Area · Full/Screens · Window · Pick`.
+- Screenshot and Video are each a **segmented row of 4 cells** divided by hairlines: `Area · Full/Screens · Window · App`.
 - The second cell is **Screens** (multi-display picker) when more than one display is connected, otherwise **Full** (capture the main display directly). Re-evaluated live on display change.
-- Tools section holds **Draw** and **Share** cells (Share opens the Cloudinary drop-to-upload window), with the remaining cells empty to keep the same 4-column rhythm as the rows above.
+- Tools section holds **Draw**, **Share** (the Cloudinary drop-to-upload window), and **Pick** (one file picker for images *and* videos, routed by extension to the right editor), with the last cell empty to keep the same 4-column rhythm as the rows above.
 - **No window chrome.** The traffic lights are hidden; plain **✕** (close, top-left) and **⚙** (settings, top-right) icons stand in, tucked into the top corners title-bar style. Only the visuals are gone — Esc and ⌘W still close the launcher.
 - Every cell and corner icon shows a **hover wash** — a `primary`-tinted highlight (darkens in light mode, lightens in dark), drawn as an inset rounded pill inside segmented cells so it doesn't clash with the row's corners.
-- **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window, which joins all Spaces so it appears on the current desktop instead of switching to one. After a capture, dock mode drops the launcher window *behind* the new editor; menu-bar mode leaves the popover dismissed and never touches the hidden window.
+- **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window, which joins all Spaces so it appears on the current desktop instead of switching to one. After a capture, dock mode drops the launcher window *behind* the new editor and brings it back to the front when the last editor closes (a dock-icon click does the same when neither launcher nor editor is visible); menu-bar mode leaves the popover dismissed and keeps the window hidden.
 
 **Why**
-- Capture is a *frequent, low-deliberation* action — the launcher must read in one glance and be one click deep. Grouping by output (screenshot / video / tools) and giving each the same four-verb vocabulary (Area, screen, Window, Pick) means the user learns the layout once and applies it everywhere.
+- Capture is a *frequent, low-deliberation* action — the launcher must read in one glance and be one click deep. Grouping by output (screenshot / video / tools) and giving each the same four-verb vocabulary (Area, screen, Window, App) means the user learns the layout once and applies it everywhere; file import isn't a capture, so Pick lives with the Tools.
 - Swapping the second cell between Full and Screens avoids a useless "pick from one screen" step on single-display Macs while still exposing multi-display capture when it's actually useful.
 - Keeping the Draw cell aligned to the same grid (rather than a full-width button) preserves the visual grammar even though the section has one action — consistency over density.
 - The popover is the canonical launcher in menu-bar mode because it structurally can't strand the user on another desktop, and because re-showing the persistent window would drag focus back to the Space it first opened on. Editors, by contrast, are pulled to *your* current desktop on open (see [Multi-window & Spaces](#multi-window--spaces)).
@@ -33,7 +33,7 @@ The launcher is one compact 520pt-wide layout surfaced two ways: a `WindowGroup`
 
 ## Screen Capture (Screenshots)
 
-Four capture sources, all producing a `ScreenshotProject` (a `CGImage`) that opens in the annotation canvas.
+Five sources, all producing a `ScreenshotProject` (a `CGImage`) that opens in the annotation canvas.
 
 ### Area capture
 
@@ -56,15 +56,23 @@ Four capture sources, all producing a `ScreenshotProject` (a `CGImage`) that ope
 - System chrome is filtered out (Dock, WindowManager, SystemUIServer, Control Center, Notification Center, Spotlight, LoginWindow, Finder); only `windowLayer == 0` windows shown.
 - Click a thumbnail to capture that window.
 
+### Application
+
+**Rules**
+- A grid of running apps (icon, name, window count) that have at least one capturable window; Screenwright itself and system chrome are excluded.
+- Capture composites **all** of the app's layer-0 on-screen windows on the display hosting most of their area, on a clear background with window shadows ignored, then crops to the **alpha bounding box** of the rendered pixels plus 16pt of transparent padding.
+- The content filter includes those *windows*, not the application — an app-level include would also draw the app's status-item and menu-bar windows at the top of the display.
+
 ### Pick (file import)
 
 **Rules**
-- `NSOpenPanel`, single selection, filtered to PNG/JPEG/HEIC/TIFF/BMP. Loaded as `CGImage` and opened in the canvas.
+- Lives in the **Tools** row, not the capture rows: one `NSOpenPanel` (single selection) accepting both image (PNG/JPEG/HEIC/TIFF/BMP/GIF/WebP) and video types, routed by extension — image → annotation canvas, video → video editor.
 
 **Why (all sources)**
 - Area selection commits on release because a confirmation step on a gesture the user already completed is pure friction — the drag *is* the confirmation. The 32×32 floor prevents accidental click-throughs from producing a useless 1px capture.
 - The dark scrim + clear cutout is the universal "snipping" idiom; users recognize it instantly and the live dimension readout supports pixel-precise framing without a separate inspector.
 - The launcher-hiding delays exist so the tool never captures its own UI — the app must be invisible in its own output.
+- App capture crops from what was actually rendered (pixel alpha), not `SCWindow` frame math — frame-based cropping mis-mapped coordinate spaces and cut off window tops. Pixels are truth regardless of display arrangement or resolution scaling, and the clear background makes the bounding box exact.
 
 ---
 
@@ -180,19 +188,19 @@ Toolbar order: Select, Arrow, Line, Brush, Rectangle, Ellipse, Blur, Text, (Crop
 ## Video Recording
 
 **Rules**
-- Sources mirror screenshots: Area, Full/Screens, Window. Uses ScreenCaptureKit `SCStream` + `SCRecordingOutput`.
-- Picking a source **arms** the session rather than recording immediately. Lifecycle is a phase: `armed → countdown(3→2→1) → recording → paused`. **Start** (green) begins the countdown; capture starts when it reaches zero.
+- Sources mirror screenshots: Area, Full/Screens, Window, Application (records the display with only that app's windows drawn — app-level include, so dialogs it opens mid-recording still appear). Uses ScreenCaptureKit `SCStream` + `SCRecordingOutput`.
+- Picking a source **arms** the session rather than recording immediately. Lifecycle is a phase: `armed → countdown(3→2→1) → recording → paused`. **Start** (green) begins the countdown; capture starts when it reaches zero. The countdown is a Settings toggle (default on) — off means Start records immediately.
 - A floating HUD panel (non-activating, draggable, top-center) reflects the phase: *armed* shows a green Start + cancel; *countdown* shows the number; *recording* shows a pulsing red dot, SF Mono timer, pause/resume, red stop. The HUD floats **above** the area scrim so it stays readable/clickable.
-- The **menu-bar item mirrors the same phase** and can drive it: idle = app icon (opens launcher), armed = Start, countdown = number, recording = Stop. It reverts to idle the moment the session ends.
+- The **menu-bar item mirrors the same phase** and can drive it: idle = app icon (opens launcher), armed = Start, countdown = number, recording = Stop. It reverts to idle the moment the session ends, driven by an explicit phase-change notification the coordinator posts on every transition.
 - One shared `RecordingCoordinator` owns the session for all entry points and the menu bar. A single teardown hides the HUD and clears state on *every* end — stop, self-finish, or error.
 - **Every app window is excluded from the recording** via `SCContentFilter(excludingApplications:...)`.
 - Area recording: hide the overlay, wait ~150ms so it leaves the compositor, then start. Output dimensions forced **even** (encoder requirement). sRGB color space for accurate, non-washed-out color.
-- Clicks are recorded during full-screen/display/area capture (position + time, normalized) for optional ripple playback in the editor — see [Video Editor](#video-editor). Nothing is drawn on screen; the raw file is untouched.
+- Clicks are recorded during full-screen/display/area/application capture (position + time, normalized) for optional ripple playback in the editor — see [Video Editor](#video-editor). Nothing is drawn on screen; the raw file is untouched.
 - Stop → HUD hides → video editor opens with the result.
 
 **Why**
 - A non-activating, always-excluded HUD is the whole trick to a screen recorder: the controls must float above everything yet never appear in the recording and never steal focus from the app being demonstrated. The 150ms area delay and even-dimension forcing are concrete failures-made-rules — skip them and you record the selection scrim, or the encoder rejects odd dimensions.
-- The arm→Start→countdown flow makes recording the one deliberate capture (screenshots stay instant): the user gets a beat to prepare, and the countdown is visible on both surfaces they might be looking at. Centralizing in a coordinator is what lets the menu-bar item — which lives in the app delegate with no SwiftUI environment — start and stop the same session the launcher armed. Keying every control off the `phase` (not a never-reset `isRecording` flag) is why nothing gets stuck showing Stop after the recording ends.
+- The arm→Start→countdown flow makes recording the one deliberate capture (screenshots stay instant): the user gets a beat to prepare, and the countdown is visible on both surfaces they might be looking at. Centralizing in a coordinator is what lets the menu-bar item — which lives in the app delegate with no SwiftUI environment — start and stop the same session the launcher armed. Keying every control off the `phase` (not a never-reset `isRecording` flag) is why nothing gets stuck showing Stop after the recording ends — and the status item redraws on explicit coordinator posts because the `withObservationTracking` re-arm chain proved lossy on the final transition.
 
 ---
 
@@ -288,7 +296,7 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 ## File Opening
 
 **Rules**
-- Three paths: Dock drag (`application(_:open:)`), `onOpenURL`, and the in-app Pick panels.
+- Three paths: Dock drag (`application(_:open:)`), `onOpenURL`, and the Tools → Pick panel.
 - Routing is by extension — images (png/jpg/jpeg/heic/tiff/bmp/gif/webp) → annotation canvas; videos (mov/mp4/m4v/avi/mkv) → video editor.
 - AppKit→SwiftUI handoff goes through `NotificationCenter` (the delegate can't reach `@Environment(\.openWindow)` directly).
 - `Info.plist` declares the types as `Viewer` / `LSHandlerRank: Alternate`. Multiple editor windows coexist.
@@ -303,10 +311,11 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 **Rules**
 - Every editor-open (screenshot → canvas, video → editor, from any source or the file-open bridge) goes through `openEditorOnActiveSpace(matching:)`, not a bare `openWindow`.
 - The helper snapshots existing windows, opens the new one, then on the next tick pulls the newly created window to the active Space (`.moveToActiveSpace` + `makeKeyAndOrderFront`) and restores normal behavior shortly after so the editor stays where the user leaves it.
-- The launcher window joins **all** Spaces (`.canJoinAllSpaces`) from launch and is never re-shown in menu-bar mode.
+- The launcher window joins **all** Spaces (`.canJoinAllSpaces`) from launch. It is a **Dock-mode surface**: every auto-show routes through one `showLauncherWindow`, which no-ops unless Dock is enabled and keeps exactly one launcher window (closing strays). It fires behind every editor open, in front when the last editor closes, and on a dock-icon click when neither launcher nor editor is visible — checked against those windows explicitly, since AppKit's `hasVisibleWindows` counts Settings. The reopen handler returns false after reusing the window, else SwiftUI spawns a duplicate.
+- In menu-bar-only mode the window stays hidden (`applyDisplayMode` enforces it) and the popover is never auto-shown — only an explicit summon (status item / shortcut) opens it.
 
 **Why**
-- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops.
+- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops. The launcher returning on its own makes "close the editor, capture again" a zero-click loop in dock mode; gating every auto-show behind the Dock setting keeps menu-bar-only mode silent.
 
 ---
 
@@ -317,7 +326,7 @@ A tabbed window (~450×420), persisted via `@AppStorage` (except Cloudinary cred
 **Rules**
 - **General:** Theme (System/Light/Dark, applied globally via `NSApp.appearance`, immediate); Display mode (Dock + Menu Bar toggles, at least one must stay on); global activation shortcut (default Cmd+Shift+S, ≥1 modifier required).
 - **Image:** default format (JPEG/PNG); JPEG quality slider (only when JPEG); mozjpeg indicator.
-- **Video:** recording (frame rate 30/60, codec H.264/HEVC, show cursor); export defaults (format, quality).
+- **Video:** recording (frame rate 30/60, codec H.264/HEVC, show cursor, countdown before recording); export defaults (format, quality).
 - **Sharing:** Cloudinary credentials (cloud name, API key, secret) with a verify-on-save ping; a "Shared Files" section with **Browse All** (gallery) and a red **Delete All** (revoke-by-tag). See [Sharing (Cloudinary)](#sharing-cloudinary).
 
 **Why**
@@ -343,10 +352,10 @@ This section is intentionally about *patterns and intent*, not color values.
 ## Architecture Summary
 
 - **State:** `@Observable` (Observation, not Combine). `AppState` (app-wide, projects keyed by UUID; holds the recording `phase`), `AnnotationViewModel` (per canvas — tools, annotations, undo/redo, mosaic, hit-testing, coordinate mapping, CG export), `VideoEditorViewModel` (player/trim/crop), `VideoAnnotationViewModel` (time-filtered annotations clamped to video bounds).
-- **Recording:** `RecordingCoordinator.shared` orchestrates one session (arm/countdown/start/stop) for all three entry points *and* the menu-bar item; owns the `VideoRecordingService` + `RecordingHUDController`. `ClickRecorder` logs click positions/times during capture for editor ripples.
+- **Recording:** `RecordingCoordinator.shared` orchestrates one session (arm/countdown/start/stop) for every entry point *and* the menu-bar item; owns the `VideoRecordingService` + `RecordingHUDController`, and posts `.recordingPhaseChanged` after every transition (the menu-bar item redraws on it). `ClickRecorder` logs click positions/times during capture for editor ripples.
 - **Capture/export:** ScreenCaptureKit for capture/record; `CGContext`+`NSBitmapImageRep` for image export; `AVMutableComposition`+`AVAssetExportSession` for video.
 - **AppKit bridges:** `NSPanel` for area selection, recording HUD, and the draw-on-screen overlay — anything that must float above all windows without stealing focus.
-- **Windows:** UUID-keyed `WindowGroup`s; multiple editors coexist; `NotificationCenter` bridges the AppKit file-open delegate to SwiftUI's `openWindow`. All editor-opens route through `openEditorOnActiveSpace(...)` so new windows land on the user's current Space, not the app's origin Space (see [Multi-window & Spaces](#multi-window--spaces)). Sharing adds two singleton `Window`s (Share-to-Cloudinary, Shared-Files gallery).
+- **Windows:** UUID-keyed `WindowGroup`s; multiple editors coexist; `NotificationCenter` bridges the AppKit file-open delegate to SwiftUI's `openWindow`. All editor-opens route through `openEditorOnActiveSpace(...)` so new windows land on the user's current Space, not the app's origin Space; a single `showLauncherWindow` gates every launcher auto-show on the Dock setting and dedupes to one window (see [Multi-window & Spaces](#multi-window--spaces)). Sharing adds two singleton `Window`s (Share-to-Cloudinary, Shared-Files gallery).
 - **Sharing:** `CloudinaryService` (actor — stateless signed upload / list / delete-by-tag) + `CloudinaryManager` (`@Observable` singleton — Keychain credentials, UserDefaults manifest, the bridge for views since the `Settings` scene has no `appState` environment) + a `Keychain` generic-password helper.
 
 ### Key decisions (the load-bearing ones)
@@ -365,6 +374,7 @@ This section is intentionally about *patterns and intent*, not color values.
 12. **Editors open on the active Space** — `openWindow` alone drops new windows on the app's origin desktop; a single `openEditorOnActiveSpace(...)` chokepoint pulls them to the user's current Space so capturing from another desktop never strands them.
 13. **One recording coordinator, phase-driven** — a single `RecordingCoordinator.shared` runs the arm→countdown→record→stop lifecycle so the launcher, pickers, and the environment-less menu-bar item all drive (and reflect) the same session; controls key off the `phase`, never a sticky `isRecording`.
 14. **Click ripples are post-processing, not capture** — recorded as data during capture, rendered non-destructively in the editor/export, so the raw file stays honest and the effect is toggleable and reversible.
+15. **App capture crops from pixels, not window frames** — the target's windows render alone on a clear background and the crop is the alpha bounding box, sidestepping `SCWindow` frame coordinate-space traps entirely.
 
 ### Sandbox & entitlements
 

@@ -124,6 +124,7 @@ private struct VideoSettingsTab: View {
     @AppStorage("videoDefaultFPS") private var videoFPS = 30
     @AppStorage("videoDefaultCodec") private var videoCodec = "h264"
     @AppStorage("videoShowCursor") private var showCursor = true
+    @AppStorage("videoCountdownEnabled") private var countdownEnabled = true
 
     var body: some View {
         Form {
@@ -141,6 +142,8 @@ private struct VideoSettingsTab: View {
                 .pickerStyle(.segmented)
 
                 Toggle("Show Cursor in Recording", isOn: $showCursor)
+
+                Toggle("Countdown Before Recording", isOn: $countdownEnabled)
             }
 
             Section("Export Defaults") {

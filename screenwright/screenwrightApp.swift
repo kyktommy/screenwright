@@ -30,6 +30,10 @@ struct screenwrightApp: App {
                                     window.standardWindowButton(button)?.isHidden = true
                                 }
                             }
+                        // Re-apply now that the window exists — in menu-bar-only
+                        // mode this hides the WindowGroup launcher (the popover is
+                        // the launcher there).
+                        appDelegate.applyDisplayMode()
                     }
                 }
         }
@@ -53,6 +57,16 @@ struct screenwrightApp: App {
             }
         }
         .defaultSize(width: 640, height: 480)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+
+        WindowGroup(id: "appPicker", for: CaptureType.self) { $captureType in
+            if let type = captureType {
+                ApplicationPickerView(captureType: type)
+                    .environment(appState)
+            }
+        }
+        .defaultSize(width: 560, height: 420)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
 
@@ -105,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var localMonitor: Any?
     private var drawGlobalMonitor: Any?
     private var drawLocalMonitor: Any?
+    private var isTerminating = false
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let appState else { return }
@@ -115,6 +130,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    /// Dock icon clicked: if neither the launcher nor an editor is on screen,
+    /// bring the launcher back. Checked against those windows specifically —
+    /// AppKit's `hasVisibleWindows` counts Settings too, which used to swallow
+    /// the click. Returns false when we reuse the existing window, otherwise
+    /// SwiftUI's default reopen spawns a duplicate launcher.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard NSApp.windows.contains(where: { $0.identifier?.rawValue.contains("launcher") == true })
+        else { return true }
+        let launcherVisible = NSApp.windows.contains {
+            $0.isVisible && $0.identifier?.rawValue.contains("launcher") == true
+        }
+        let editorsVisible = NSApp.windows.contains { $0.isVisible && Self.isEditorWindow($0) }
+        if !launcherVisible && !editorsVisible {
+            MainActor.assumeIsolated { showLauncherWindow() }
+            return false
+        }
+        return true
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -129,6 +163,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(settingsChanged),
             name: UserDefaults.didChangeNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(editorWindowWillClose),
+            name: NSWindow.willCloseNotification, object: nil
+        )
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
+    }
+
+    /// Re-shows the launcher *window* (never the popover) when the last editor
+    /// window closes, so finishing an edit lands the user back at the capture
+    /// surface instead of nowhere.
+    @objc private func editorWindowWillClose(_ notification: Notification) {
+        guard !isTerminating,
+              let window = notification.object as? NSWindow,
+              Self.isEditorWindow(window) else { return }
+        // Defer past the close so the visibility check sees the final window set.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, !self.isTerminating else { return }
+            let editorsRemain = NSApp.windows.contains { $0.isVisible && Self.isEditorWindow($0) }
+            if !editorsRemain {
+                MainActor.assumeIsolated { showLauncherWindow() }
+            }
+        }
+    }
+
+    private static func isEditorWindow(_ window: NSWindow) -> Bool {
+        guard let id = window.identifier?.rawValue else { return false }
+        return id.contains("annotation") || id.contains("videoEditor")
     }
 
     /// Removes leftover export/share files from the app's temp directory. These are produced by
@@ -162,6 +226,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if policy == .accessory {
                 NSApp.activate(ignoringOtherApps: true)
             }
+        }
+
+        // The floating launcher window is a Dock-mode surface; in menu-bar-only
+        // mode the popover is the launcher and the window stays hidden.
+        if !showInDock {
+            NSApp.windows
+                .filter { $0.identifier?.rawValue.contains("launcher") == true }
+                .forEach { $0.orderOut(nil) }
         }
 
         // Menu bar visibility
@@ -282,11 +354,14 @@ final class MenuBarController: NSObject {
         )
 
         createStatusItem()
-        observeRecording()
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(dismissPopover),
             name: .dismissMenuBarPopover, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(recordingPhaseChanged),
+            name: .recordingPhaseChanged, object: nil
         )
     }
 
@@ -296,18 +371,13 @@ final class MenuBarController: NSObject {
         updateStatusItem()
     }
 
-    /// Re-arm observation of the recording phase so the menu-bar item stays in sync
-    /// with the HUD: idle → Start (armed) → countdown → Stop (recording), and back
-    /// to idle when the session clears.
-    private func observeRecording() {
-        withObservationTracking {
-            _ = appState.recordingState?.phase
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.updateStatusItem()
-                self?.observeRecording()
-            }
-        }
+    /// Keeps the menu-bar item in sync with the HUD: idle → Start (armed) →
+    /// countdown → Stop (recording), and back to idle when the session clears.
+    /// Driven by explicit `.recordingPhaseChanged` posts from the coordinator —
+    /// the old `withObservationTracking` re-arm chain could miss the final
+    /// transition and leave a stuck Stop button after a recording ended.
+    @objc private func recordingPhaseChanged() {
+        updateStatusItem()
     }
 
     /// Reflects the current recording phase on the status-item button. Keys off the
@@ -408,6 +478,9 @@ final class MenuBarController: NSObject {
 /// behavior so the editor afterwards stays wherever the user leaves it.
 @MainActor
 func openEditorOnActiveSpace(matching idFragment: String, _ open: () -> Void) {
+    // The launcher window gives way to the editor but stays one click away
+    // behind it — every editor open re-shows it without stealing focus.
+    showLauncherWindow(bringToFront: false)
     let before = Set(NSApp.windows.map(\.windowNumber))
     open()
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
@@ -423,6 +496,29 @@ func openEditorOnActiveSpace(matching idFragment: String, _ open: () -> Void) {
                 window.collectionBehavior.remove(.moveToActiveSpace)
             }
         }
+    }
+}
+
+/// Re-shows the floating launcher window after a capture or when the last editor
+/// closes. `bringToFront: false` leaves it behind the editor so focus stays on the
+/// editor. `.canJoinAllSpaces` makes it appear on the user's current desktop, so
+/// showing it never switches Spaces. Only acts when Settings shows the app in the
+/// Dock — in menu-bar-only mode nothing is auto-shown (and the popover is only
+/// ever shown by an explicit summon via the status item or shortcut).
+@MainActor
+func showLauncherWindow(bringToFront: Bool = true) {
+    guard UserDefaults.standard.object(forKey: "displayModeDock") as? Bool ?? false else { return }
+    let launchers = NSApp.windows.filter { $0.identifier?.rawValue.contains("launcher") == true }
+    // One launcher window only — dock-icon reopens used to spawn duplicates;
+    // keep the visible one and close the rest.
+    guard let window = launchers.first(where: \.isVisible) ?? launchers.first else { return }
+    launchers.filter { $0 !== window }.forEach { $0.close() }
+    window.collectionBehavior.insert(.canJoinAllSpaces)
+    if bringToFront {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    } else {
+        window.orderBack(nil)
     }
 }
 
@@ -463,4 +559,5 @@ extension Notification.Name {
     static let openVideoEditor = Notification.Name("openVideoEditor")
 static let showLauncher = Notification.Name("showLauncher")
     static let dismissMenuBarPopover = Notification.Name("dismissMenuBarPopover")
+    static let recordingPhaseChanged = Notification.Name("recordingPhaseChanged")
 }
