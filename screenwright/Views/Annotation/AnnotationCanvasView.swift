@@ -7,6 +7,8 @@ struct AnnotationCanvasView: View {
     @State private var showExportDialog = false
     @State private var zoomScale: CGFloat = 1.0
     @State private var magnifyStartScale: CGFloat = 1.0
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var scrollOffset: CGPoint = .zero
     @State private var pendingExport: ExportRequest?
     @State private var viewportSize: CGSize = .zero
     @State private var showClearConfirm = false
@@ -62,16 +64,21 @@ struct AnnotationCanvasView: View {
                 let contentH = max(geo.size.height, imgH)
                 let imageX = (contentW - imgW) / 2
                 let imageY = (contentH - imgH) / 2
-                let imageFrame = CGRect(x: imageX, y: imageY, width: imgW, height: imgH)
+                // Viewport-relative: the checkerboard and annotation canvas below are
+                // viewport-sized and slide with the scroll offset — laid out at full
+                // zoomed content size their raster layers grow with zoom² and re-render
+                // every frame, which made high zoom levels lag. Gestures, hover, and the
+                // text overlay all share this coordinate space.
+                let imageFrame = CGRect(x: imageX - scrollOffset.x, y: imageY - scrollOffset.y, width: imgW, height: imgH)
 
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
                         Color(.underPageBackgroundColor)
                             .frame(width: contentW, height: contentH)
 
-                        CheckerboardPattern()
-                            .frame(width: imgW, height: imgH)
-                            .offset(x: imageX, y: imageY)
+                        CheckerboardPattern(imageRect: imageFrame)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .offset(x: scrollOffset.x, y: scrollOffset.y)
 
                         Image(decorative: viewModel.project.image, scale: 1.0)
                             .resizable()
@@ -82,8 +89,8 @@ struct AnnotationCanvasView: View {
                         Canvas { context, size in
                             viewModel.drawAnnotations(in: context, imageFrame: imageFrame)
                         }
-                        .frame(width: contentW, height: contentH)
-                        .drawingGroup()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .offset(x: scrollOffset.x, y: scrollOffset.y)
                         .focusable()
                         .contentShape(Rectangle())
                         .gesture(
@@ -129,8 +136,15 @@ struct AnnotationCanvasView: View {
                                 onCancel: { viewModel.cancelTextEditing() }
                             )
                             .id(viewModel.textEditSessionID)
+                            .offset(x: scrollOffset.x, y: scrollOffset.y)
                         }
                     }
+                }
+                .scrollPosition($scrollPosition)
+                .onScrollGeometryChange(for: CGPoint.self) { geometry in
+                    geometry.contentOffset
+                } action: { _, newOffset in
+                    scrollOffset = newOffset
                 }
                 .gesture(
                     MagnifyGesture()
@@ -138,6 +152,11 @@ struct AnnotationCanvasView: View {
                             zoomScale = (magnifyStartScale * value.magnification).clamped(to: 0.1...8.0)
                         }
                         .onEnded { _ in magnifyStartScale = zoomScale }
+                )
+                .background(
+                    CommandScrollZoomCatcher { delta, location in
+                        setZoom(zoomScale * pow(2, delta * 0.002), anchor: location)
+                    }
                 )
                 .onAppear {
                     viewportSize = geo.size
@@ -147,10 +166,11 @@ struct AnnotationCanvasView: View {
             }
 
             GlassStatusBar(
-                zoomScale: $zoomScale,
+                zoomScale: zoomScale,
                 imageSize: viewModel.project.imageSize,
+                onStep: { step in setZoom(zoomScale + step, anchor: viewportCenter) },
                 onFit: { fitZoom(in: viewportSize) },
-                onActual: { zoomScale = 1.0; magnifyStartScale = 1.0 }
+                onActual: { setZoom(1.0, anchor: viewportCenter) }
             )
         }
         .navigationTitle(viewModel.project.suggestedFilename)
@@ -182,6 +202,31 @@ struct AnnotationCanvasView: View {
         case .text: return .iBeam
         default: return .crosshair
         }
+    }
+
+    private var viewportCenter: CGPoint {
+        CGPoint(x: viewportSize.width / 2, y: viewportSize.height / 2)
+    }
+
+    /// Rescales so the content point under `anchor` (viewport coordinates) stays put.
+    private func setZoom(_ newScale: CGFloat, anchor: CGPoint) {
+        let oldScale = zoomScale
+        let clamped = newScale.clamped(to: 0.1...8.0)
+        guard clamped != oldScale else { return }
+        let img = viewModel.project.imageSize
+        let contentW = max(viewportSize.width, img.width * oldScale)
+        let contentH = max(viewportSize.height, img.height * oldScale)
+        let imagePointX = (scrollOffset.x + anchor.x - (contentW - img.width * oldScale) / 2) / oldScale
+        let imagePointY = (scrollOffset.y + anchor.y - (contentH - img.height * oldScale) / 2) / oldScale
+        let newContentW = max(viewportSize.width, img.width * clamped)
+        let newContentH = max(viewportSize.height, img.height * clamped)
+        let offsetX = ((newContentW - img.width * clamped) / 2 + imagePointX * clamped - anchor.x)
+            .clamped(to: 0...max(0, newContentW - viewportSize.width))
+        let offsetY = ((newContentH - img.height * clamped) / 2 + imagePointY * clamped - anchor.y)
+            .clamped(to: 0...max(0, newContentH - viewportSize.height))
+        zoomScale = clamped
+        magnifyStartScale = clamped
+        scrollPosition.scrollTo(x: offsetX, y: offsetY)
     }
 
     private func fitZoom(in size: CGSize) {
@@ -601,7 +646,7 @@ struct StrokeWidthSlider: View {
     @Binding var showPopover: Bool
 
     var body: some View {
-        Slider(value: $strokeWidth, in: 4...16, step: 1)
+        Slider(value: $strokeWidth, in: 8...32, step: 1)
             .frame(width: 160)
             .padding(12)
     }
@@ -610,26 +655,99 @@ struct StrokeWidthSlider: View {
 // MARK: - Checkerboard background
 
 private struct CheckerboardPattern: View {
+    /// Where the image sits, in this view's coordinates (may extend past the bounds).
+    let imageRect: CGRect
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let tile = Self.tile(for: colorScheme)
         Canvas { context, size in
-            let ts: CGFloat = 8
-            let cols = Int(ceil(size.width / ts)), rows = Int(ceil(size.height / ts))
-            for col in 0..<cols {
-                for row in 0..<rows {
-                    let isDark = (col + row) % 2 == 0
-                    let c = isDark ? Color(.controlBackgroundColor) : Color(.separatorColor).opacity(0.3)
-                    context.fill(Path(CGRect(x: CGFloat(col) * ts, y: CGFloat(row) * ts, width: ts, height: ts)), with: .color(c))
+            // One tiled fill — per-tile path fills scale with zoomed area and made zooming lag.
+            // The origin pins the pattern phase to the image so it doesn't slide while panning.
+            context.fill(Path(imageRect), with: .tiledImage(tile, origin: imageRect.origin))
+        }
+    }
+
+    private static var tileCache: [ColorScheme: Image] = [:]
+
+    private static func tile(for scheme: ColorScheme) -> Image {
+        if let cached = tileCache[scheme] { return cached }
+        let ts: CGFloat = 8
+        let nsImage = NSImage(size: NSSize(width: ts * 2, height: ts * 2), flipped: true) { _ in
+            NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                let dark = NSColor.controlBackgroundColor
+                let light = NSColor.separatorColor.withAlphaComponent(NSColor.separatorColor.alphaComponent * 0.3)
+                dark.setFill()
+                NSRect(x: 0, y: 0, width: ts, height: ts).fill()
+                NSRect(x: ts, y: ts, width: ts, height: ts).fill()
+                light.setFill()
+                NSRect(x: ts, y: 0, width: ts, height: ts).fill()
+                NSRect(x: 0, y: ts, width: ts, height: ts).fill()
+            }
+            return true
+        }
+        let image = Image(nsImage: nsImage)
+        tileCache[scheme] = image
+        return image
+    }
+}
+
+// MARK: - ⌘+scroll zoom
+
+/// SwiftUI has no scroll-wheel event, so a local monitor catches ⌘+scroll over this
+/// view and consumes it (returning nil) so the enclosing ScrollView doesn't pan.
+/// The callback receives the cursor location in this view's top-left-origin coordinates.
+private struct CommandScrollZoomCatcher: NSViewRepresentable {
+    let onScroll: (CGFloat, CGPoint) -> Void
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ nsView: MonitorView, context: Context) {
+        nsView.onScroll = onScroll
+    }
+
+    final class MonitorView: NSView {
+        var onScroll: ((CGFloat, CGPoint) -> Void)?
+        private var monitor: Any?
+
+        override var isFlipped: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                removeMonitor()
+            } else if monitor == nil {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                    guard let self, event.window === self.window,
+                          event.modifierFlags.contains(.command)
+                    else { return event }
+                    let location = self.convert(event.locationInWindow, from: nil)
+                    guard self.bounds.contains(location) else { return event }
+                    let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.deltaY * 10
+                    self.onScroll?(delta, location)
+                    return nil
                 }
             }
         }
+
+        private func removeMonitor() {
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        }
+
+        deinit { removeMonitor() }
     }
 }
 
 // MARK: - Status bar
 
 private struct GlassStatusBar: View {
-    @Binding var zoomScale: CGFloat
+    let zoomScale: CGFloat
     let imageSize: CGSize
+    let onStep: (CGFloat) -> Void
     let onFit: () -> Void
     let onActual: () -> Void
 
@@ -637,13 +755,13 @@ private struct GlassStatusBar: View {
         HStack(spacing: 16) {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
-                    Button { zoomScale = max(0.1, zoomScale - 0.25) } label: {
+                    Button { onStep(-0.25) } label: {
                         Image(systemName: "minus").frame(width: 24, height: 24).contentShape(Rectangle())
                     }.buttonStyle(.plain)
 
                     Text("\(Int(zoomScale * 100))%").font(.system(.caption, design: .monospaced).weight(.medium)).frame(minWidth: 44)
 
-                    Button { zoomScale = min(8.0, zoomScale + 0.25) } label: {
+                    Button { onStep(0.25) } label: {
                         Image(systemName: "plus").frame(width: 24, height: 24).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }

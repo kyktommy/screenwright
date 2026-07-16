@@ -2,8 +2,6 @@ import SwiftUI
 import AppKit
 import Observation
 
-private let arrowHeadMultiplier: CGFloat = 7.5
-private let arrowHeadHalfAngle: CGFloat = .pi / 7
 
 /// Lightweight annotation overlay for video editor.
 /// Reuses the same drawing approach as AnnotationViewModel but works with video dimensions
@@ -18,7 +16,7 @@ final class VideoAnnotationViewModel {
 
     var selectedTool: AnnotationTool = .arrow
     var selectedColor: Color = .red
-    var strokeWidth: CGFloat = 6
+    var strokeWidth: CGFloat = 8
     var currentDrag: Annotation? { didSet { drawVersion &+= 1 } }
     var currentTime: Double = 0 { didSet { if abs(currentTime - oldValue) > 0.01 { _cachedVisible = nil; drawVersion &+= 1 } } }
     var duration: Double = 0
@@ -592,7 +590,7 @@ final class VideoAnnotationViewModel {
         let lw = a.strokeWidth * scale
         let dx = e.x - s.x, dy = e.y - s.y
         guard dx * dx + dy * dy > 0 else { return }
-        let hl = lw * arrowHeadMultiplier
+        let hl = arrowHeadLength(strokeWidth: lw, arrowLength: hypot(dx, dy))
         let angle = atan2(dy, dx)
         let shortenedEnd = CGPoint(x: e.x - hl * 0.5 * cos(angle), y: e.y - hl * 0.5 * sin(angle))
         var line = Path(); line.move(to: s); line.addLine(to: shortenedEnd)
@@ -608,7 +606,7 @@ final class VideoAnnotationViewModel {
         let lw = a.strokeWidth * scale
         let dx = e.x - s.x, dy = e.y - s.y
         guard dx * dx + dy * dy > 0 else { return }
-        let hl = lw * arrowHeadMultiplier
+        let hl = arrowHeadLength(strokeWidth: lw, arrowLength: hypot(dx, dy))
         let angle = atan2(dy, dx)
         let ha = arrowHeadHalfAngle
         let p1 = CGPoint(x: e.x - hl * cos(angle - ha), y: e.y - hl * sin(angle - ha))
@@ -628,7 +626,7 @@ final class VideoAnnotationViewModel {
         case .rectangle, .blur: selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
         case .ellipse: selectionPath = Path(ellipseIn: rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
         case .arrow:
-            let headLen = a.strokeWidth * scale * arrowHeadMultiplier
+            let headLen = arrowHeadLength(strokeWidth: a.strokeWidth * scale, arrowLength: hypot(e.x - s.x, e.y - s.y))
             selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -headLen - pad, dy: -pad))
         case .line: selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
         case .brush:

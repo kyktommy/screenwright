@@ -286,8 +286,8 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = screenwright/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Screenwright Debug";
-				INFOPLIST_KEY_CFBundleName = "Screenwright Debug";
+				INFOPLIST_KEY_CFBundleDisplayName = "K1 Screenwright Debug";
+				INFOPLIST_KEY_CFBundleName = "K1 Screenwright Debug";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "Screenwright needs screen recording access to capture screenshots and record videos.";
@@ -324,8 +324,8 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = screenwright/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Screenwright;
-				INFOPLIST_KEY_CFBundleName = Screenwright;
+				INFOPLIST_KEY_CFBundleDisplayName = "K1 Screenwright";
+				INFOPLIST_KEY_CFBundleName = "K1 Screenwright";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "Screenwright needs screen recording access to capture screenshots and record videos.";

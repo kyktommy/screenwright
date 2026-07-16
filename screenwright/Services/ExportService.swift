@@ -336,8 +336,8 @@ actor ExportService {
         guard dx * dx + dy * dy > 0 else { return container }
 
         let lw = a.strokeWidth
-        let headLen = lw * 7.5
-        let halfAngle: CGFloat = .pi / 7
+        let headLen = arrowHeadLength(strokeWidth: lw, arrowLength: hypot(dx, dy))
+        let halfAngle = arrowHeadHalfAngle
         let angle = atan2(dy, dx)
         let color = NSColor(a.color).cgColor
 

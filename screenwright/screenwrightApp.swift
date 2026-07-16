@@ -459,6 +459,10 @@ final class MenuBarController: NSObject {
         } else if let button = statusItem?.button {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
+            // Activation alone re-keys the app's previous key window (a launcher
+            // or editor, possibly on another screen), yanking focus to that
+            // screen. Key the popover so focus stays where the user clicked.
+            popover.contentViewController?.view.window?.makeKey()
         }
     }
 
@@ -472,6 +476,7 @@ final class MenuBarController: NSObject {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
         return true
     }
 

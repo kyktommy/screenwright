@@ -3,8 +3,6 @@ import AppKit
 import Observation
 
 private let maxUndoLevels = 50
-private let arrowHeadMultiplier: CGFloat = 7.5
-private let arrowHeadHalfAngle: CGFloat = .pi / 7
 
 struct CachedMosaic {
     let imgRect: CGRect
@@ -19,7 +17,7 @@ final class AnnotationViewModel {
     var project: ScreenshotProject
     var selectedTool: AnnotationTool = .arrow
     var selectedColor: Color = .red
-    var strokeWidth: CGFloat = 6
+    var strokeWidth: CGFloat = 8
     var currentDrag: Annotation?
 
     var isEditingText = false
@@ -555,7 +553,7 @@ final class AnnotationViewModel {
         case .ellipse:
             selectionPath = Path(ellipseIn: rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
         case .arrow:
-            let headLen = a.strokeWidth * scale * arrowHeadMultiplier
+            let headLen = arrowHeadLength(strokeWidth: a.strokeWidth * scale, arrowLength: hypot(e.x - s.x, e.y - s.y))
             selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -headLen - pad, dy: -pad))
         case .line:
             selectionPath = Path(rectFromPoints(s, e).insetBy(dx: -pad, dy: -pad))
@@ -634,7 +632,7 @@ final class AnnotationViewModel {
         let dx = e.x - s.x, dy = e.y - s.y
         guard dx * dx + dy * dy > 0 else { return }
 
-        let hl = lw * arrowHeadMultiplier
+        let hl = arrowHeadLength(strokeWidth: lw, arrowLength: hypot(dx, dy))
         let angle = atan2(dy, dx)
         let shortenedEnd = CGPoint(x: e.x - hl * 0.5 * cos(angle), y: e.y - hl * 0.5 * sin(angle))
         let (p1, p2) = arrowHeadPoints(from: s, to: e, headLength: hl)
@@ -689,7 +687,8 @@ final class AnnotationViewModel {
             case .rectangle, .ellipse, .blur, .brush:
                 aBounds = a.boundingRect.insetBy(dx: -a.strokeWidth - pad, dy: -a.strokeWidth - pad)
             case .arrow:
-                let headLen = a.strokeWidth * arrowHeadMultiplier
+                let headLen = arrowHeadLength(strokeWidth: a.strokeWidth,
+                                              arrowLength: hypot(a.endPoint.x - a.startPoint.x, a.endPoint.y - a.startPoint.y))
                 aBounds = a.boundingRect.insetBy(dx: -headLen - a.strokeWidth - pad, dy: -headLen - a.strokeWidth - pad)
             case .line:
                 let r = a.boundingRect
@@ -777,7 +776,7 @@ final class AnnotationViewModel {
             ctx.strokePath()
         case .arrow:
             let dx = ex-sx, dy = ey-sy; guard dx*dx+dy*dy > 0 else { break }
-            let hl = a.strokeWidth * arrowHeadMultiplier
+            let hl = arrowHeadLength(strokeWidth: a.strokeWidth, arrowLength: hypot(dx, dy))
             let ang = atan2(dy, dx)
             let shortenedEx = ex - hl * 0.5 * cos(ang)
             let shortenedEy = ey - hl * 0.5 * sin(ang)

@@ -91,6 +91,10 @@ final class AreaSelectionWindow: NSPanel {
             window.isFloatingPanel = true
             window.becomesKeyOnlyIfNeeded = false
             window.acceptsMouseMovedEvents = true
+            // NSPanel defaults hidesOnDeactivate to true. Closing the menu-bar
+            // popover can deactivate the app a beat after show(), which would
+            // silently hide the overlay — the "Area does nothing" bug.
+            window.hidesOnDeactivate = false
             window.onCancel = {
                 dismissActive()
                 onCancel()
@@ -138,11 +142,21 @@ final class AreaSelectionWindow: NSPanel {
             )
             let hostingView = FirstMouseHostingView(rootView: content)
             window.contentView = hostingView
-            window.makeKeyAndOrderFront(nil)
+            window.orderFront(nil)
             windows.append(window)
         }
 
         activeWindows = windows
+        // The menu-bar popover path may leave the app (about to be) inactive;
+        // without activation the panels can't become key, so Esc wouldn't work.
+        NSApp.activate(ignoringOtherApps: true)
+        // Key the overlay under the pointer, *after* activating — activation
+        // re-keys the app's previous key window (launcher/editor), which pulls
+        // focus to that window's screen instead of the one the user invoked
+        // capture from (e.g. via the menu-bar item on another display).
+        let mouse = NSEvent.mouseLocation
+        let keyTarget = windows.first { $0.frame.contains(mouse) } ?? windows.first
+        keyTarget?.makeKey()
         return windows
     }
 }

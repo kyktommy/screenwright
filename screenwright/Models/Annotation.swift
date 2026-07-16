@@ -93,6 +93,15 @@ struct Annotation: Identifiable {
     }
 }
 
+/// Arrowhead geometry, shared by the canvas, video overlay, and both exporters
+let arrowHeadHalfAngle: CGFloat = .pi / 7
+
+/// Head length scales with the arrow's length so short arrows aren't swallowed by the head,
+/// clamped to stroke-width multiples. Pass both values in the same coordinate space.
+func arrowHeadLength(strokeWidth: CGFloat, arrowLength: CGFloat) -> CGFloat {
+    min(max(arrowLength * 0.3, strokeWidth * 3), strokeWidth * 7.5)
+}
+
 /// Builds a rect from two arbitrary corner points (handles any ordering)
 func rectFromPoints(_ a: CGPoint, _ b: CGPoint) -> CGRect {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
