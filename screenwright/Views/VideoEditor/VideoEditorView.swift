@@ -176,7 +176,7 @@ struct VideoEditorView: View {
                                 label: "VIDEO",
                                 formatTag: "MP4",
                                 iconName: "film",
-                                suggestedName: "\(viewModel.project.suggestedFilename).mp4",
+                                suggestedName: "\(viewModel.project.exportFilename).mp4",
                                 onClick: { viewModel.showExportDialog = true },
                                 fileProvider: {
                                     exportVideoToTempFile(project: viewModel.project)
@@ -780,7 +780,7 @@ private struct TransportControlsView: View {
 /// Bakes the trimmed/cropped/annotated video and uploads it to Cloudinary, returning the shared URL.
 private func shareVideo(project: VideoProject) async throws -> URL {
     let tempURL = FileManager.default.temporaryDirectory
-        .appendingPathComponent("\(project.suggestedFilename).mp4")
+        .appendingPathComponent("\(project.exportFilename).mp4")
     try? FileManager.default.removeItem(at: tempURL)
     try await ExportService().exportVideo(project: project, to: tempURL, format: .mp4, quality: .high)
     return try await CloudinaryManager.shared.share(videoURL: tempURL)
@@ -789,7 +789,7 @@ private func shareVideo(project: VideoProject) async throws -> URL {
 /// Exports trimmed/cropped/annotated video to a temp file for drag-and-drop.
 /// Runs synchronously (blocks the drag provider thread) via a semaphore.
 private func exportVideoToTempFile(project: VideoProject) -> URL? {
-    let filename = "\(project.suggestedFilename).mp4"
+    let filename = "\(project.exportFilename).mp4"
     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
     // Remove stale temp file if it exists
     try? FileManager.default.removeItem(at: tempURL)
@@ -938,7 +938,7 @@ private struct VideoExportDialog: View {
         .padding(24)
         .frame(width: 420)
         .onAppear {
-            filename = project.suggestedFilename
+            filename = project.exportFilename
             format = defaultFormat == "mov" ? .mov : .mp4
             quality = VideoExportQuality.allCases.first { $0.rawValue.lowercased() == defaultQuality } ?? .high
         }

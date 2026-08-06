@@ -45,7 +45,7 @@ struct AnnotationCanvasView: View {
                         label: "IMAGE",
                         formatTag: exportFormat.rawValue,
                         iconName: "photo",
-                        suggestedName: "\(viewModel.project.suggestedFilename).\(exportFormat == .png ? "png" : "jpg")",
+                        suggestedName: "\(viewModel.project.exportFilename).\(exportFormat == .png ? "png" : "jpg")",
                         onClick: { showExportDialog = true },
                         fileProvider: {
                             exportImageToTempFile(viewModel: viewModel, format: exportFormat, quality: exportQuality)
@@ -241,7 +241,7 @@ struct AnnotationCanvasView: View {
         guard let bitmap = viewModel.exportToBitmap() else { return }
         let ext = req.format == .png ? "png" : "jpg"
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(viewModel.project.suggestedFilename).\(ext)"
+        panel.nameFieldStringValue = "\(viewModel.project.exportFilename).\(ext)"
         panel.allowedContentTypes = req.format == .png ? [.png] : [.jpeg]
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.canCreateDirectories = true
@@ -260,7 +260,7 @@ struct AnnotationCanvasView: View {
 private func exportImageToTempFile(viewModel: AnnotationViewModel, format: ExportFormat, quality: Double) -> URL? {
     guard let bitmap = viewModel.exportToBitmap() else { return nil }
     let ext = format == .png ? "png" : "jpg"
-    let filename = "\(viewModel.project.suggestedFilename).\(ext)"
+    let filename = "\(viewModel.project.exportFilename).\(ext)"
     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
     let data: Data?
     switch format {
@@ -283,7 +283,7 @@ private func shareImage(viewModel: AnnotationViewModel, format: ExportFormat, qu
     guard let d = data else { throw CloudinaryError.encodingFailed }
     let ext = format == .png ? "png" : "jpg"
     return try await CloudinaryManager.shared.share(
-        imageData: d, filename: "\(viewModel.project.suggestedFilename).\(ext)"
+        imageData: d, filename: "\(viewModel.project.exportFilename).\(ext)"
     )
 }
 

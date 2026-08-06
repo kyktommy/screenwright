@@ -22,4 +22,11 @@ struct ScreenshotProject: Identifiable {
         formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         return "screenshot-\(formatter.string(from: captureDate))"
     }
+
+    /// Stamped with the current time so every export gets a unique default name.
+    var exportFilename: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        return "screenshot-\(formatter.string(from: Date()))"
+    }
 }
