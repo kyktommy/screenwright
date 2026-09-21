@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		DBB6BB872F76E6AC0071FF34 /* mozjpeg in Frameworks */ = {isa = PBXBuildFile; productRef = DB000001MOZJPEG00000001 /* mozjpeg */; };
+		DBB6BB872F76E6AC0071FF34 /* mozjpeg in Frameworks */ = {isa = PBXBuildFile; productRef = DBB6BB882F76E6AC0071FF34 /* mozjpeg */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -71,7 +71,7 @@
 			);
 			name = screenwright;
 			packageProductDependencies = (
-				DB000001MOZJPEG00000001 /* mozjpeg */,
+				DBB6BB882F76E6AC0071FF34 /* mozjpeg */,
 			);
 			productName = screenwright;
 			productReference = DBB6B93C2F74E5C50071FF34 /* screenwright.app */;
@@ -102,7 +102,7 @@
 			mainGroup = DBB6B9332F74E5C50071FF34;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				DB000002MOZJPEG00000001 /* XCRemoteSwiftPackageReference "mozjpeg.swift" */,
+				DBB6BB892F76E6AC0071FF34 /* XCRemoteSwiftPackageReference "mozjpeg.swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = DBB6B93D2F74E5C50071FF34 /* Products */;
@@ -370,7 +370,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		DB000002MOZJPEG00000001 /* XCRemoteSwiftPackageReference "mozjpeg.swift" */ = {
+		DBB6BB892F76E6AC0071FF34 /* XCRemoteSwiftPackageReference "mozjpeg.swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/awxkee/mozjpeg.swift.git";
 			requirement = {
@@ -381,9 +381,9 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		DB000001MOZJPEG00000001 /* mozjpeg */ = {
+		DBB6BB882F76E6AC0071FF34 /* mozjpeg */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = DB000002MOZJPEG00000001 /* XCRemoteSwiftPackageReference "mozjpeg.swift" */;
+			package = DBB6BB892F76E6AC0071FF34 /* XCRemoteSwiftPackageReference "mozjpeg.swift" */;
 			productName = mozjpeg;
 		};
 /* End XCSwiftPackageProductDependency section */

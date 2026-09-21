@@ -29,6 +29,7 @@ private struct GeneralSettingsTab: View {
     @AppStorage("displayModeMenu") private var showInMenu = true
     @State private var isRecordingShortcut = false
     @State private var isRecordingDrawShortcut = false
+    @State private var hasScreenAccess = CGPreflightScreenCaptureAccess()
 
     private var activeCount: Int {
         [showInDock, showInMenu].filter(\.self).count
@@ -80,8 +81,33 @@ private struct GeneralSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("Permissions") {
+                HStack(spacing: 6) {
+                    Circle().fill(hasScreenAccess ? Color.green : Color.orange).frame(width: 8, height: 8)
+                    Text("Screen Recording")
+                    Spacer()
+                    Button(hasScreenAccess ? "Open System Settings" : "Activate") { activateScreenAccess() }
+                }
+                Text("Required for capture. Re-activate here if macOS revoked it or you denied the prompt.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            hasScreenAccess = CGPreflightScreenCaptureAccess()
+        }
+    }
+
+    /// Re-trigger the system prompt when access is missing, then open the Privacy pane —
+    /// macOS only shows the prompt once, so the pane is the reliable path either way.
+    private func activateScreenAccess() {
+        if !hasScreenAccess { CGRequestScreenCaptureAccess() }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+        hasScreenAccess = CGPreflightScreenCaptureAccess()
     }
 }
 

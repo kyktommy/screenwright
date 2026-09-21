@@ -181,6 +181,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(editorWindowWillClose),
             name: NSWindow.willCloseNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowDidResignKey),
+            name: NSWindow.didResignKeyNotification, object: nil
+        )
+    }
+
+    /// `.moveToActiveSpace` is a landing-only flag (`openEditorOnActiveSpace`); if
+    /// it outlives the landing, every later focus teleports the window to whichever
+    /// display holds the active Space. A window can only be re-focused after it
+    /// resigned key, so stripping here guarantees the flag is gone by then.
+    @objc private func windowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window.collectionBehavior.contains(.moveToActiveSpace) else { return }
+        window.collectionBehavior.remove(.moveToActiveSpace)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

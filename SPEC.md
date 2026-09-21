@@ -21,7 +21,7 @@ The launcher is one compact 520pt-wide layout surfaced two ways: a `WindowGroup`
 - Tools section holds **Draw**, **Import** (one file picker for images *and* videos, routed by extension to the right editor), and **Share** (the Cloudinary drop-to-upload window), with the last cell empty to keep the same 4-column rhythm as the rows above.
 - **No window chrome.** The traffic lights are hidden; plain **✕** (close, top-left) and **⚙** (settings, top-right) icons stand in, tucked into the top corners title-bar style on their own strip above the content. Only the visuals are gone — Esc and ⌘W still close the launcher.
 - Every cell and corner icon shows a **hover wash** — a `primary`-tinted highlight (darkens in light mode, lightens in dark), drawn as an inset rounded pill inside segmented cells so it doesn't clash with the row's corners.
-- **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window, which joins all Spaces so it appears on the current desktop instead of switching to one. After a capture, dock mode drops the launcher window *behind* the new editor and brings it back to the front when the last editor closes (a dock-icon click does the same when neither launcher nor editor is visible); menu-bar mode leaves the popover dismissed and keeps the window hidden.
+- **Summon is display-mode aware.** In menu-bar mode the global shortcut shows the popover (anchored to the status item, always on the current Space); in dock mode it summons the window, which joins all Spaces so it appears on the current desktop instead of switching to one. After a capture, dock mode drops the launcher window *behind* the new editor and brings it back to the front when the last editor closes (a dock-icon click does the same when neither launcher nor editor is visible); menu-bar mode leaves the popover dismissed and keeps the window hidden. The popover makes its own window key on show — activating the app alone re-keys its previous key window, yanking focus to that window's display.
 
 **Why**
 - Capture is a *frequent, low-deliberation* action — the launcher must read in one glance and be one click deep. Grouping by output (screenshot / video / tools) and giving each the same four-verb vocabulary (Area, screen, Window, App) means the user learns the layout once and applies it everywhere; the Video row wearing the Screenshot glyphs plus a record dot keeps that verb→glyph pairing one-to-one across sections. File import isn't a capture, so Import lives with the Tools.
@@ -43,6 +43,7 @@ Five sources, all producing a `ScreenshotProject` (a `CGImage`) that opens in th
 - Drag defines a rect; the selection becomes a clear cutout with an accent border, and a live `W×H` dimension capsule appears below it. Hint switches to "Release to capture".
 - Release **fires capture immediately** if the selection meets a 32×32 minimum — no confirm button.
 - Esc cancels at any time. Switching capture modes dismisses any lingering overlay first.
+- The overlay survives app deactivation (`hidesOnDeactivate = false` — the NSPanel default would hide it when the menu-bar popover closes a beat after summon) and, after activating the app, makes the panel under the pointer key itself — activation alone re-keys the app's previous key window, dragging focus to that window's screen.
 
 ### Full / Screens
 
@@ -74,6 +75,7 @@ Five sources, all producing a `ScreenshotProject` (a `CGImage`) that opens in th
 - The dark scrim + clear cutout is the universal "snipping" idiom; users recognize it instantly and the live dimension readout supports pixel-precise framing without a separate inspector.
 - The launcher-hiding delays exist so the tool never captures its own UI — the app must be invisible in its own output.
 - App capture crops from what was actually rendered (pixel alpha), not `SCWindow` frame math — frame-based cropping mis-mapped coordinate spaces and cut off window tops. Pixels are truth regardless of display arrangement or resolution scaling, and the clear background makes the bounding box exact.
+- The menu-bar popover is the hostile summon path: its dismissal deactivates the app mid-show (which silently hid the overlay — the "Area does nothing" bug), and re-activation hands key back to the last key window on whatever display it lives on. Both fixes exist so capture starts — and keeps keyboard focus — where the user invoked it.
 
 ---
 
@@ -85,12 +87,14 @@ The core editing surface, shared by screenshots and (in adapted form) the video 
 - **All annotations are stored in image-space (pixel) coordinates.** The view model maps to/from view coordinates per frame via `toImagePoint` / `toViewPoint`.
 - Canvas always fills the viewport; the image is centered when smaller than the viewport, scrollable when larger. A checkerboard behind the image signals transparency.
 - Annotations may be drawn **beyond** the image edges and remain visible and exportable.
-- Rendering uses a single SwiftUI `Canvas` with `.drawingGroup()` (Metal-backed) — not one view per annotation.
+- Rendering uses a single SwiftUI `Canvas` — not one view per annotation — laid out at the *viewport* size and slid with the scroll offset, never at the full zoomed content size. The checkerboard is one tiled fill with its pattern origin pinned to the image rect.
 - Default tool is **Arrow**.
 
 **Zoom**
 - Opens fit-to-window (48pt padding) but never above 1.0 — never zoom *into* a small image on open.
 - Pinch zoom 0.1×–8.0×; status-bar −/+ steps (0.25), Fit, and 1:1 buttons; monospaced % readout.
+- ⌘+scroll zooms too — a local scroll-wheel monitor (SwiftUI has no scroll-wheel event) that consumes the event so the enclosing ScrollView doesn't pan.
+- Every zoom path routes through one anchor-preserving rescale: the content point under the cursor (viewport center, for the buttons) stays put.
 
 **WYSIWYG**
 - Stroke widths, font sizes, arrowhead sizes, and shadows are all multiplied by the current zoom scale so the canvas at any zoom matches the 1× export exactly.
@@ -99,7 +103,8 @@ The core editing surface, shared by screenshots and (in adapted form) the video 
 - Image-space storage is the keystone decision: it makes annotations resolution-independent and zoom-independent. Resize the window, zoom in, export at 3× — the geometry is stable because only the *mapping* changes, never the stored data.
 - Allowing overflow drawing means a user can point *at* something just off the edge (an arrow into the image) without fighting a clipping boundary; the export grows to include it.
 - Opening at fit-but-never-zoomed-in respects the source: a small icon shouldn't blast to full screen and look broken; a huge screenshot should fit so the user sees the whole thing first.
-- A single GPU-backed Canvas keeps drawing smooth with dozens of annotations, where per-annotation SwiftUI views would thrash layout.
+- A single Canvas keeps drawing smooth with dozens of annotations, where per-annotation SwiftUI views would thrash layout. Keeping its layout viewport-sized matters just as much: layers laid out at the zoomed content size grow their raster backing with zoom² and re-render every frame, which made deep zoom lag — the same reason the checkerboard is one tiled fill rather than per-tile path fills.
+- Anchored zoom is what makes ⌘-scroll usable: a zoom that recenters loses the very detail the user aimed the cursor at.
 
 ---
 
@@ -111,7 +116,7 @@ Toolbar order: Select, Arrow, Line, Brush, Rectangle, Ellipse, Blur, Text, (Crop
 - Drag to draw. **Shift** constrains: 45° snap for arrow/line, perfect square/circle for rectangle/ellipse.
 - Stroke only, no fill, with a drop shadow for legibility over busy backgrounds; round caps on lines.
 - 50% opacity while dragging (live preview); discarded if under ~4px.
-- **Arrow** uses a *filled triangle* head sized to stroke width, with the shaft shortened to meet the head's base. Shadow is applied to the shaft only — the filled head is drawn shadowless to avoid an internal shadow seam.
+- **Arrow** uses a *filled triangle* head whose length scales with the arrow's length, clamped to stroke-width multiples — one shared helper feeds the canvas, video overlay, and exporters. The shaft is shortened to meet the head's base. Shadow is applied to the shaft only — the filled head is drawn shadowless to avoid an internal shadow seam.
 
 **Rules — Brush**
 - Freehand polyline: drag samples points into `Annotation.points` (image-space); rendered as a round-capped, round-joined stroke.
@@ -128,7 +133,7 @@ Toolbar order: Select, Arrow, Line, Brush, Rectangle, Ellipse, Blur, Text, (Crop
 
 **Why**
 - Stroke-only shapes with shadows are the markup convention for "highlight this region" — a fill would obscure the very content being annotated, and the shadow keeps thin strokes readable over both light and dark screenshots.
-- The arrow's filled head reads as a deliberate pointer rather than a "less-than" sign of two lines; shortening the shaft and dropping the head's shadow are the two details that separate a clean arrow from an amateur one.
+- The arrow's filled head reads as a deliberate pointer rather than a "less-than" sign of two lines; shortening the shaft and dropping the head's shadow are the two details that separate a clean arrow from an amateur one. Scaling the head with the arrow's length keeps short arrows from being swallowed whole by their own head — and the one shared helper is what keeps hit-tests, selection bounds, and exports agreeing on where the head is.
 - Brush exists for circling/scribbling where a rigid shape is too stiff; storing raw sampled points (not a smoothed curve) keeps it faithful to the gesture and cheap to render and hit-test.
 - Blur is for *redaction*, so it must sit under other marks (you annotate the censored region, not behind it) and must be opaque — see the irreversibility note below.
 
@@ -312,12 +317,13 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 **Rules**
 - Every editor-open (screenshot → canvas, video → editor, from any source or the file-open bridge) goes through `openEditorOnActiveSpace(matching:)`, not a bare `openWindow`.
 - The helper snapshots existing windows, opens the new one, then on the next tick pulls the newly created window to the active Space (`.moveToActiveSpace` + `makeKeyAndOrderFront`) and restores normal behavior shortly after so the editor stays where the user leaves it.
+- `.moveToActiveSpace` is a **landing-only flag**: beyond the timed removal, the app delegate strips it from any window that resigns key, so it can never outlive the landing.
 - The launcher window joins **all** Spaces (`.canJoinAllSpaces`) from launch. It is a **Dock-mode surface**: every auto-show routes through one `showLauncherWindow`, which no-ops unless Dock is enabled and keeps exactly one launcher window (closing strays). It fires behind every editor open, in front when the last editor closes, and on a dock-icon click when neither launcher nor editor is visible — checked against those windows explicitly, since AppKit's `hasVisibleWindows` counts Settings. The reopen handler returns false after reusing the window, else SwiftUI spawns a duplicate.
 - In menu-bar-only mode the window stays hidden (`applyDisplayMode` enforces it) and the popover is never auto-shown — only an explicit summon (status item / shortcut) opens it.
 - **One instance only.** A second launch (`open -n`, a duplicated bundle copy) activates the running instance and terminates itself in `applicationWillFinishLaunching`, before any UI appears.
 
 **Why**
-- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops. The launcher returning on its own makes "close the editor, capture again" a zero-click loop in dock mode; gating every auto-show behind the Dock setting keeps menu-bar-only mode silent. Two live instances would mean two menu-bar items, two shortcut monitors, and two apps fighting over the one launcher window — a duplicate launch hands off to the existing instance instead.
+- SwiftUI's `openWindow` puts a fresh `WindowGroup` window on the app's *origin* Space — the desktop the launcher first opened on — not the desktop the user is currently on. Capturing from another Space would then switch the user back to the origin desktop, stranding them away from the capture they just took. Pulling the new window to the active Space keeps capture where the user's attention already is. Removing `.moveToActiveSpace` after placement matters: editors are documents and should stay put once opened — if the flag lingers, every later focus-click teleports the editor to whichever display holds the active Space (multi-display, separate Spaces). The resign-key strip is the guarantee the timer can't give: a window can only be re-focused after it resigned key, so by then the flag is gone. The launcher is the opposite — it joins every Space outright, because a window already on the current desktop can never make macOS switch Spaces to focus it; the earlier `.moveToActiveSpace` approach had to be re-applied on every show, and any focus path that missed it switched desktops. The launcher returning on its own makes "close the editor, capture again" a zero-click loop in dock mode; gating every auto-show behind the Dock setting keeps menu-bar-only mode silent. Two live instances would mean two menu-bar items, two shortcut monitors, and two apps fighting over the one launcher window — a duplicate launch hands off to the existing instance instead.
 
 ---
 
@@ -326,7 +332,7 @@ A full-screen annotation overlay for drawing directly on the live desktop (prese
 A tabbed window (~450×420), persisted via `@AppStorage` (except Cloudinary credentials, which live in the Keychain).
 
 **Rules**
-- **General:** Theme (System/Light/Dark, applied globally via `NSApp.appearance`, immediate); Display mode (Dock + Menu Bar toggles, at least one must stay on); global activation shortcut (default Cmd+Shift+S, ≥1 modifier required).
+- **General:** Theme (System/Light/Dark, applied globally via `NSApp.appearance`, immediate); Display mode (Dock + Menu Bar toggles, at least one must stay on); global activation shortcut (default Cmd+Shift+S, ≥1 modifier required); **Permissions** — Screen Recording status dot + an **Activate** button that re-requests access (`CGRequestScreenCaptureAccess`) and falls back to opening the Privacy → Screen Recording pane when macOS won't re-prompt; status refreshes whenever the app becomes active.
 - **Image:** default format (JPEG/PNG); JPEG quality slider (only when JPEG); mozjpeg indicator.
 - **Video:** recording (frame rate 30/60, codec H.264/HEVC, show cursor, countdown before recording); export defaults (format, quality).
 - **Sharing:** Cloudinary credentials (cloud name, API key, secret) with a verify-on-save ping; a "Shared Files" section with **Browse All** (gallery) and a red **Delete All** (revoke-by-tag). See [Sharing (Cloudinary)](#sharing-cloudinary).
@@ -369,7 +375,7 @@ This section is intentionally about *patterns and intent*, not color values.
 5. **NSPanel for float-over-everything UI** — selection overlay, HUD, draw overlay need `.screenSaver`/`.floating` levels and non-activating behavior.
 6. **NSSavePanel after sheet dismissal (+delay)** — avoids window-hierarchy conflict.
 7. **Mosaic cache** — pre-computed block colors so blur costs no per-frame CGContext.
-8. **`.drawingGroup()` Canvas** — GPU-backed, smooth with many annotations.
+8. **One viewport-sized Canvas** — a single canvas slid by the scroll offset, never laid out at the zoomed content size (raster backing grows with zoom² and lagged deep zoom); the video editor and draw-on-screen, which don't deep-zoom, keep `.drawingGroup()`.
 9. **Stable drag-to-reorder** — visual offset + single mutation on drop avoids the oscillation bug.
 10. **Zero external packages** — Apple frameworks cover all of capture, render, and export (Cloudinary too: `URLSession` + `CryptoKit`, no SDK).
 11. **Tag-based sharing** — every Cloudinary upload is tagged `screenwright`; that tag is both the organizer and the one-click delete key, so "stop sharing" needs no local bookkeeping to be complete.
