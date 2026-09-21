@@ -1,6 +1,6 @@
 # Screenwright
 
-Native macOS screenshot & video capture app with a Liquid Glass UI. macOS 26+ / Xcode 26.2 / Swift 5. Zero external dependencies — Apple frameworks only.
+Native macOS screenshot & video capture app with a Liquid Glass UI. macOS 26+ / Xcode 26.2 / Swift 5. One Swift package (`mozjpeg.swift`, for JPEG export); everything else is Apple frameworks.
 
 Full behavioral spec: [SPEC.md](SPEC.md). This file is the working brief: what exists, what bites, and the design direction to hold to.
 
@@ -21,7 +21,7 @@ Open `screenwright.xcodeproj` in Xcode for full build/run/debug.
 - **AppKit bridges (`NSPanel`):** area selection overlay, recording HUD, draw-on-screen overlay.
 - **Capture/record:** ScreenCaptureKit (`SCStream`, `SCRecordingOutput`, `SCScreenshotManager`).
 - **Export:** `CGContext` + `NSBitmapImageRep` (images); `AVMutableComposition` + `AVAssetExportSession` (video).
-- **Sharing:** Cloudinary upload via `URLSession` + `CryptoKit` (signed POST, no SDK); credentials in Keychain, shared-asset manifest in `UserDefaults`. Still zero third-party packages.
+- **Sharing:** Cloudinary upload via `URLSession` + `CryptoKit` (signed POST, no SDK); credentials in Keychain, shared-asset manifest in `UserDefaults`. No third-party SDK.
 
 ## Features
 
