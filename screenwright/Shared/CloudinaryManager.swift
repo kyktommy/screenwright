@@ -20,7 +20,18 @@ final class CloudinaryManager {
         let date: Date
     }
 
-    private(set) var credentials: CloudinaryCredentials?
+    /// Read from the Keychain on first access, not at launch: a Keychain read can prompt
+    /// the user (an ad-hoc-signed build has no stable code identity), so the prompt should
+    /// surface only when sharing is actually used, never when an editor merely opens.
+    private(set) var credentials: CloudinaryCredentials? {
+        get {
+            if !credentialsLoaded { loadCredentials() }
+            return storedCredentials
+        }
+        set { storedCredentials = newValue }
+    }
+    private var storedCredentials: CloudinaryCredentials?
+    @ObservationIgnored private var credentialsLoaded = false
     private(set) var sharedAssets: [SharedAsset] = []
 
     private let service = CloudinaryService()
@@ -34,7 +45,6 @@ final class CloudinaryManager {
     var isConfigured: Bool { credentials?.isComplete ?? false }
 
     private init() {
-        loadCredentials()
         loadManifest()
     }
 
@@ -62,7 +72,8 @@ final class CloudinaryManager {
             apiKey: Keychain.read(forKey: CredKey.apiKey) ?? "",
             apiSecret: Keychain.read(forKey: CredKey.apiSecret) ?? ""
         )
-        credentials = creds.isComplete ? creds : nil
+        storedCredentials = creds.isComplete ? creds : nil
+        credentialsLoaded = true
     }
 
     // MARK: - Sharing
