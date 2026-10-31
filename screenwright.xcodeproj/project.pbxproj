@@ -60,7 +60,6 @@
 				DBB6B9382F74E5C50071FF34 /* Sources */,
 				DBB6B9392F74E5C50071FF34 /* Frameworks */,
 				DBB6B93A2F74E5C50071FF34 /* Resources */,
-				DB0000010GRANTTCC00001 /* Reset TCC Permissions */,
 			);
 			buildRules = (
 			);
@@ -123,23 +122,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		DB0000010GRANTTCC00001 /* Reset TCC Permissions */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Reset TCC Permissions";
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "\"${PROJECT_DIR}/scripts/grant-tcc-permissions.sh\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		DBB6B9382F74E5C50071FF34 /* Sources */ = {
@@ -289,6 +271,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "K1 Screenwright Debug";
 				INFOPLIST_KEY_CFBundleName = "K1 Screenwright Debug";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Screenwright needs camera access to capture the screen of a connected iPhone or iPad.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "Screenwright needs screen recording access to capture screenshots and record videos.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -327,6 +310,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "K1 Screenwright";
 				INFOPLIST_KEY_CFBundleName = "K1 Screenwright";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Screenwright needs camera access to capture the screen of a connected iPhone or iPad.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "Screenwright needs screen recording access to capture screenshots and record videos.";
 				LD_RUNPATH_SEARCH_PATHS = (

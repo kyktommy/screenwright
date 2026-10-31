@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 kill_running() {
     if pgrep -xq screenwright; then
         echo "Quitting running screenwright…"
-        osascript -e 'tell application id "com.k1studio.screenwright" to quit' 2>/dev/null || true
+        # "is running" guard: a bare tell would launch the app if it's not open.
+        osascript -e 'if application id "com.k1studio.screenwright" is running then tell application id "com.k1studio.screenwright" to quit' 2>/dev/null || true
         for _ in {1..10}; do pgrep -xq screenwright || break; sleep 0.3; done
         pgrep -xq screenwright && pkill -x screenwright
         echo "Done."

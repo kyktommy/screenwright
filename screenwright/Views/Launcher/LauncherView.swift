@@ -17,6 +17,7 @@ struct LauncherView: View {
     @State private var captureError: String? = nil
     @State private var showError = false
     @State private var hasMultipleScreens = NSScreen.screens.count > 1
+    @State private var devices: [AVCaptureDevice] = []
 
     @Environment(\.openSettings) private var openSettings
 
@@ -42,7 +43,19 @@ struct LauncherView: View {
             hideLauncherWindow()
             return .handled
         }
-        .onAppear { hasMultipleScreens = NSScreen.screens.count > 1 }
+        .onAppear {
+            hasMultipleScreens = NSScreen.screens.count > 1
+            // Devices surface asynchronously after this — the notifications below
+            // keep the Device dropdown current.
+            DeviceCaptureService.enableScreenCaptureDevices()
+            devices = DeviceCaptureService.connectedDevices()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in
+            devices = DeviceCaptureService.connectedDevices()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in
+            devices = DeviceCaptureService.connectedDevices()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             hasMultipleScreens = NSScreen.screens.count > 1
         }
@@ -100,15 +113,17 @@ struct LauncherView: View {
                 ], recordBadge: true)
             }
 
-            // Tools section — empty trailing cell keeps the 4-cell grid of the
-            // rows above.
+            // Tools section — Device is a dropdown of connected iPhones/iPads,
+            // so it rides in as the row's trailing cell.
             VStack(spacing: 12) {
                 highlightedTitle("Tools", color: .green)
                 segmentedRow([
                     ("pencil.tip.crop.circle", "Draw", { handleAction(.drawMode) }),
                     ("folder", "Import", { handleAction(.pickFile) }),
                     ("square.and.arrow.up.on.square", "Share", { handleAction(.cloudShare) }),
-                ], emptyCells: 1)
+                ]) {
+                    deviceMenu
+                }
             }
         }
         .padding([.horizontal, .bottom], 20)
@@ -278,6 +293,34 @@ struct LauncherView: View {
         )
     }
 
+    // MARK: - Device capture
+
+    private func openDevicePreview(_ device: AVCaptureDevice) {
+        hideLauncherWindow()
+        DevicePreviewController.shared.begin(
+            device: device,
+            onImage: { image in
+                let project = ScreenshotProject(image: image)
+                appState.addScreenshotProject(project)
+                openEditorOnActiveSpace(matching: "annotation") {
+                    openWindow(id: "annotation", value: project.id)
+                }
+            },
+            onVideo: { url in
+                Task {
+                    let asset = AVURLAsset(url: url)
+                    if let dur = try? await asset.load(.duration) {
+                        let project = VideoProject(fileURL: url, duration: CMTimeGetSeconds(dur))
+                        appState.addVideoProject(project)
+                        openEditorOnActiveSpace(matching: "videoEditor") {
+                            openWindow(id: "videoEditor", value: project.id)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
     // MARK: - Error display
 
     private func showCaptureError(_ error: Error) {
@@ -320,28 +363,29 @@ struct LauncherView: View {
     /// same cell width as the full 4-cell rows. `recordBadge` marks the Video
     /// row, which reuses the Screenshot icons: symbols with a genuine
     /// `.badge.record` variant use it, the rest get `RecordBadge`'s replica.
+    /// `trailing` adds a custom last cell (e.g. a dropdown) after a divider.
     @ViewBuilder
-    private func segmentedRow(_ items: [(icon: String, title: String, action: () -> Void)], emptyCells: Int = 0, recordBadge: Bool = false) -> some View {
+    private func segmentedRow<Trailing: View>(
+        _ items: [(icon: String, title: String, action: () -> Void)],
+        emptyCells: Int = 0,
+        recordBadge: Bool = false,
+        @ViewBuilder trailing: () -> Trailing = { EmptyView() }
+    ) -> some View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { i in
                 if i > 0 {
                     Divider().frame(height: 48)
                 }
                 Button(action: items[i].action) {
-                    VStack(spacing: 6) {
-                        Image(systemName: items[i].icon)
-                            .font(.system(size: 28))
-                            .symbolRenderingMode(.monochrome)
-                            .modifier(RecordBadge(enabled: recordBadge && !items[i].icon.hasSuffix(".badge.record")))
-                            .frame(height: 32)
-                        Text(items[i].title)
-                            .font(.system(size: 13))
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                    cellLabel(icon: items[i].icon, title: items[i].title,
+                              recordBadge: recordBadge && !items[i].icon.hasSuffix(".badge.record"))
                 }
                 .buttonStyle(.plain)
                 .hoverDarken(cornerRadius: 10, inset: 4)
+            }
+            if Trailing.self != EmptyView.self {
+                Divider().frame(height: 48)
+                trailing()
             }
             ForEach(0..<emptyCells, id: \.self) { _ in
                 Color.clear.frame(maxWidth: .infinity)
@@ -351,6 +395,44 @@ struct LauncherView: View {
         // same height no matter what its cells contain.
         .frame(height: 80)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+    }
+
+    private func cellLabel(icon: String, title: String, recordBadge: Bool = false) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 28))
+                .symbolRenderingMode(.monochrome)
+                .modifier(RecordBadge(enabled: recordBadge))
+                .frame(height: 32)
+            Text(title)
+                .font(.system(size: 13))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    /// Lists USB-connected iPhones/iPads; picking one opens its live preview,
+    /// where the user takes screenshots or records.
+    private var deviceMenu: some View {
+        Menu {
+            if devices.isEmpty {
+                Text("No USB device")
+            }
+            ForEach(devices, id: \.uniqueID) { device in
+                Button {
+                    openDevicePreview(device)
+                } label: {
+                    Label(device.localizedName,
+                          systemImage: device.localizedName.localizedCaseInsensitiveContains("iPad") ? "ipad" : "iphone")
+                }
+            }
+        } label: {
+            cellLabel(icon: "iphone", title: "Device")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .hoverDarken(cornerRadius: 10, inset: 4)
     }
 }
 

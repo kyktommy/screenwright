@@ -68,6 +68,7 @@ struct PermissionOverlay: ViewModifier {
         .animation(.easeInOut(duration: 0.4), value: hasPermission)
         .onAppear {
             wasShowingOverlay = !hasPermission
+            if !hasPermission { registerInScreenRecordingList() }
             startPollingPermission()
         }
         .onDisappear { checkTimer?.invalidate() }
@@ -106,9 +107,19 @@ struct PermissionOverlay: ViewModifier {
     }
 
     private func openSystemSettings() {
+        registerInScreenRecordingList()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    /// On macOS 15+ the legacy `CGRequestScreenCaptureAccess` is refused outright
+    /// (tccd: "does not allow prompting") and does *not* add the app to the Screen
+    /// Recording list — so a fresh install has nothing to toggle and this overlay
+    /// never clears. A ScreenCaptureKit content request is what registers the app
+    /// there (and raises the system alert); it throws until access is granted.
+    private func registerInScreenRecordingList() {
+        Task { _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
     }
 
     /// Hide the launcher window after permission setup completes.

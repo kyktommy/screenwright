@@ -372,7 +372,6 @@ final class MenuBarController: NSObject {
         popover = NSPopover()
         super.init()
 
-        popover.contentSize = NSSize(width: 520, height: 360)
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
             rootView: LauncherView(topInset: 32)
@@ -467,10 +466,19 @@ final class MenuBarController: NSObject {
         MainActor.assumeIsolated { RecordingCoordinator.shared.stop() }
     }
 
+    /// The popover never adopts the hosting controller's size on its own — a fixed
+    /// `contentSize` clipped the launcher's bottom (Tools) row once content grew.
+    /// Measure right before showing so it always fits the current launcher.
+    private func fitPopoverToContent() {
+        guard let view = popover.contentViewController?.view else { return }
+        popover.contentSize = view.fittingSize
+    }
+
     @objc private func togglePopover() {
         if popover.isShown {
             popover.performClose(nil)
         } else if let button = statusItem?.button {
+            fitPopoverToContent()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
             // Activation alone re-keys the app's previous key window (a launcher
@@ -487,6 +495,7 @@ final class MenuBarController: NSObject {
     func showPopover() -> Bool {
         guard let button = statusItem?.button else { return false }
         if !popover.isShown {
+            fitPopoverToContent()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         NSApp.activate(ignoringOtherApps: true)
