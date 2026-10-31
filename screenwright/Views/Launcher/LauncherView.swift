@@ -31,6 +31,7 @@ struct LauncherView: View {
             HStack {
                 titleBarButton("xmark", help: "Close") { hideLauncherWindow() }
                 Spacer()
+                titleBarButton("power", help: "Quit Screenwright") { quitApp() }
                 titleBarButton("gearshape", help: "Settings") { openSettings() }
             }
             .padding(.horizontal, 8)
@@ -155,6 +156,25 @@ struct LauncherView: View {
         NSApp.windows
             .filter { $0.identifier?.rawValue.contains("launcher") == true }
             .forEach { $0.orderOut(nil) }
+    }
+
+    /// Menu-bar-only mode runs as an accessory app — no Dock icon, no Force Quit
+    /// entry — so the launcher is the one place a quit can live.
+    private func quitApp() {
+        let editorsOpen = NSApp.windows.contains { window in
+            guard window.isVisible, let id = window.identifier?.rawValue else { return false }
+            return id.hasPrefix("annotation") || id.hasPrefix("videoEditor")
+        }
+        if editorsOpen {
+            let alert = NSAlert()
+            alert.messageText = "Quit Screenwright?"
+            alert.informativeText = "Open editors will close and unsaved markup will be lost."
+            alert.addButton(withTitle: "Quit")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        NSApp.terminate(nil)
     }
 
     private func handleAction(_ action: LaunchAction) {
