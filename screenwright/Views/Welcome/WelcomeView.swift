@@ -60,6 +60,14 @@ struct PermissionOverlay: ViewModifier {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(GlassTileStyle(cornerRadius: 12))
+
+                    // The launcher under the blur is hit-test disabled, so its ⏻ is
+                    // unreachable; without this an accessory app with no permission
+                    // can't be quit at all (no Dock icon, no Force Quit entry).
+                    Button("Quit Screenwright") { quitScreenwright() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.bottom, 40)
                 .transition(.opacity)

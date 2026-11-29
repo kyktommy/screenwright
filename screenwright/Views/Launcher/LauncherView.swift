@@ -158,24 +158,7 @@ struct LauncherView: View {
             .forEach { $0.orderOut(nil) }
     }
 
-    /// Menu-bar-only mode runs as an accessory app — no Dock icon, no Force Quit
-    /// entry — so the launcher is the one place a quit can live.
-    private func quitApp() {
-        let editorsOpen = NSApp.windows.contains { window in
-            guard window.isVisible, let id = window.identifier?.rawValue else { return false }
-            return id.hasPrefix("annotation") || id.hasPrefix("videoEditor")
-        }
-        if editorsOpen {
-            let alert = NSAlert()
-            alert.messageText = "Quit Screenwright?"
-            alert.informativeText = "Open editors will close and unsaved markup will be lost."
-            alert.addButton(withTitle: "Quit")
-            alert.addButton(withTitle: "Cancel")
-            NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
-        NSApp.terminate(nil)
-    }
+    private func quitApp() { quitScreenwright() }
 
     private func handleAction(_ action: LaunchAction) {
         // Exit any active area-selection overlay so its dark scrim doesn't
@@ -529,4 +512,24 @@ enum LaunchAction {
     case imageArea, imageFullscreen, imageScreenPicker, imageWindow, imageApp
     case videoArea, videoFullscreen, videoScreenPicker, videoWindow, videoApp
     case drawMode, cloudShare, pickFile
+}
+
+/// Menu-bar-only mode runs as an accessory app — no Dock icon, no Force Quit
+/// entry — so every surface that can quit (launcher ⏻, status-item right-click,
+/// permission overlay) funnels through here.
+func quitScreenwright() {
+    let editorsOpen = NSApp.windows.contains { window in
+        guard window.isVisible, let id = window.identifier?.rawValue else { return false }
+        return id.hasPrefix("annotation") || id.hasPrefix("videoEditor")
+    }
+    if editorsOpen {
+        let alert = NSAlert()
+        alert.messageText = "Quit Screenwright?"
+        alert.informativeText = "Open editors will close and unsaved markup will be lost."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+    }
+    NSApp.terminate(nil)
 }

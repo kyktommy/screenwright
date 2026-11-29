@@ -4,7 +4,12 @@ import Security
 /// Minimal generic-password Keychain wrapper for storing secrets (e.g. API credentials).
 /// Keeps sensitive values out of UserDefaults.
 enum Keychain {
+    // Debug gets its own service so a side-by-side prod install keeps its credentials.
+    #if DEBUG
+    private static let service = "com.k1studio.screenwright.debug"
+    #else
     private static let service = "com.k1studio.screenwright"
+    #endif
 
     static func save(_ value: String, forKey key: String) {
         let data = Data(value.utf8)

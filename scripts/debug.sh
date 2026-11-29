@@ -1,17 +1,22 @@
 #!/bin/bash
-# Debug run: build Debug first, then quit any running screenwright (a second
+# Debug run: build Debug first, then quit the running Debug copy (a second
 # launch exits immediately — single-instance guard), then launch the new build.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# Match only the Debug build (its own bundle id + DerivedData path) so an
+# installed prod copy (com.k1studio.screenwright) keeps running.
+BUNDLE_ID="com.k1studio.screenwright.debug"
+PROC_PATTERN="/Debug/screenwright\.app/Contents/MacOS/screenwright"
+
 kill_running() {
-    if pgrep -xq screenwright; then
-        echo "Quitting running screenwright…"
+    if pgrep -fq "$PROC_PATTERN"; then
+        echo "Quitting running screenwright (Debug)…"
         # "is running" guard: a bare tell would launch the app if it's not open.
-        osascript -e 'if application id "com.k1studio.screenwright" is running then tell application id "com.k1studio.screenwright" to quit' 2>/dev/null || true
-        for _ in {1..10}; do pgrep -xq screenwright || break; sleep 0.3; done
-        pgrep -xq screenwright && pkill -x screenwright
+        osascript -e "if application id \"$BUNDLE_ID\" is running then tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || true
+        for _ in {1..10}; do pgrep -fq "$PROC_PATTERN" || break; sleep 0.3; done
+        pgrep -fq "$PROC_PATTERN" && pkill -f "$PROC_PATTERN"
         echo "Done."
     fi
 }

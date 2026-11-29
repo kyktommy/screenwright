@@ -395,8 +395,26 @@ final class MenuBarController: NSObject {
     private func createStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem?.button?.target = self
+        statusItem?.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         updateStatusItem()
     }
+
+    /// Right-click on the status item pops a Quit menu — the accessory-app stand-in
+    /// for a Force Quit entry, reachable even when the popover is blocked by the
+    /// permission overlay or a recording is in flight. Returns true when handled.
+    private func showQuitMenuIfRightClick() -> Bool {
+        guard NSApp.currentEvent?.type == .rightMouseUp, let item = statusItem else { return false }
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Quit Screenwright", action: #selector(quit), keyEquivalent: "q").target = self
+        // Assigning a menu makes the next click track it; clear it after so
+        // left-clicks go back to the phase action.
+        item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
+        return true
+    }
+
+    @objc private func quit() { quitScreenwright() }
 
     /// Keeps the menu-bar item in sync with the HUD: idle → Start (armed) →
     /// countdown → Stop (recording), and back to idle when the session clears.
@@ -459,10 +477,12 @@ final class MenuBarController: NSObject {
     // Status-item actions run on the main thread, so it's safe to hop onto the
     // coordinator's main-actor isolation synchronously.
     @objc private func startRecording() {
+        if showQuitMenuIfRightClick() { return }
         MainActor.assumeIsolated { RecordingCoordinator.shared.start() }
     }
 
     @objc private func stopRecording() {
+        if showQuitMenuIfRightClick() { return }
         MainActor.assumeIsolated { RecordingCoordinator.shared.stop() }
     }
 
@@ -475,6 +495,7 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func togglePopover() {
+        if showQuitMenuIfRightClick() { return }
         if popover.isShown {
             popover.performClose(nil)
         } else if let button = statusItem?.button {

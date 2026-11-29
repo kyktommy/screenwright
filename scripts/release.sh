@@ -8,8 +8,13 @@
 #
 # Env (optional):
 #   SIGN_IDENTITY        codesign identity. Default: the first "Developer ID
-#                        Application" in the keychain, else "-" (ad hoc, not
-#                        distributable — local dry runs only).
+#                        Application" in the keychain, else the first "Apple
+#                        Development" one (runs on this Mac only, not
+#                        distributable). Never ad hoc by default: TCC binds the
+#                        Screen Recording grant to the signing identity, and an
+#                        ad hoc build can't satisfy it — the toggle in System
+#                        Settings turns on but the app stays denied. Pass
+#                        SIGN_IDENTITY=- to force ad hoc anyway.
 #   APPLE_API_KEY_PATH   App Store Connect API key (.p8). With the two below,
 #   APPLE_API_KEY_ID     enables notarization; otherwise it's skipped.
 #   APPLE_API_ISSUER_ID
@@ -25,16 +30,17 @@ ARCHIVE="$OUT/screenwright.xcarchive"
 APP="$ARCHIVE/Products/Applications/screenwright.app"
 NAME="Screenwright-$VERSION"
 
-SIGN_IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning |
-    awk -F'"' '/Developer ID Application/{print $2; exit}')}"
+IDENTITIES="$(security find-identity -v -p codesigning)"
+SIGN_IDENTITY="${SIGN_IDENTITY:-$(awk -F'"' '/Developer ID Application/{print $2; exit}' <<<"$IDENTITIES")}"
 if [[ -z "$SIGN_IDENTITY" ]]; then
-    echo "warning: no Developer ID Application identity — signing ad hoc, skipping notarization" >&2
-    SIGN_IDENTITY="-"
+    SIGN_IDENTITY="$(awk -F'"' '/Apple Development/{print $2; exit}' <<<"$IDENTITIES")"
+    [[ -n "$SIGN_IDENTITY" ]] || { echo "error: no codesigning identity found (ad hoc breaks the Screen Recording grant; pass SIGN_IDENTITY=- to force it)" >&2; exit 1; }
+    echo "warning: no Developer ID Application identity — signing with \"$SIGN_IDENTITY\" (this Mac only, not distributable)" >&2
 fi
 NOTARIZE=0
-if [[ "$SIGN_IDENTITY" != "-" && -n "${APPLE_API_KEY_PATH:-}" ]]; then
+if [[ "$SIGN_IDENTITY" == *"Developer ID Application"* && -n "${APPLE_API_KEY_PATH:-}" ]]; then
     NOTARIZE=1
-elif [[ "$SIGN_IDENTITY" != "-" ]]; then
+elif [[ "$SIGN_IDENTITY" == *"Developer ID Application"* ]]; then
     echo "warning: APPLE_API_KEY_* not set — skipping notarization" >&2
 fi
 
