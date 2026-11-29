@@ -24,6 +24,8 @@ final class RecordingCoordinator {
     /// Hands the finished file back to the entry point so it can open the editor its
     /// own way (it captures the SwiftUI `openWindow` environment).
     private var onFinished: ((URL) -> Void)?
+    /// Sends the user back to drag-select a fresh area. Only area sessions supply it.
+    private var onRedraw: (() -> Void)?
 
     /// Exposed so entry points can call the right `start*` variant inside their
     /// `begin` closure without owning a service of their own.
@@ -36,6 +38,8 @@ final class RecordingCoordinator {
     /// Arm a session: show the HUD + menu-bar control in their "ready" state with a
     /// Start button. Capture doesn't begin until the user presses Start.
     func arm(rect: CGRect?,
+             displayID: CGDirectDisplayID? = nil,
+             onRedraw: (() -> Void)? = nil,
              begin: @escaping () async throws -> Void,
              onFinished: @escaping (URL) -> Void) {
         guard let appState else { return }
@@ -43,10 +47,12 @@ final class RecordingCoordinator {
 
         self.beginCapture = begin
         self.onFinished = onFinished
+        self.onRedraw = onRedraw
 
         var state = RecordingState()
         state.phase = .armed
         state.recordingRect = rect
+        state.recordingDisplayID = displayID
         appState.recordingState = state
         phaseDidChange()
 
@@ -64,6 +70,7 @@ final class RecordingCoordinator {
         hud.show(
             appState: appState,
             onStart: { [weak self] in self?.start() },
+            onRedraw: { [weak self] in self?.redraw() },
             onStop: { [weak self] in self?.stop() },
             onPause: { [weak self] in self?.togglePause() }
         )
@@ -90,6 +97,13 @@ final class RecordingCoordinator {
                 presentError(error)
             }
         }
+    }
+
+    /// Armed only: drop this session and hand back to the entry point's drag-select.
+    func redraw() {
+        guard appState?.recordingState?.phase == .armed, let onRedraw else { return }
+        teardown()
+        onRedraw()
     }
 
     func stop() {

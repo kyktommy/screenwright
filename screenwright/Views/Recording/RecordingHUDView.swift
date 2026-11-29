@@ -3,6 +3,7 @@ import SwiftUI
 struct RecordingHUDView: View {
     @Binding var state: RecordingState
     let onStart: () -> Void
+    let onRedraw: () -> Void
     let onPause: () -> Void
     let onStop: () -> Void
 
@@ -19,7 +20,7 @@ struct RecordingHUDView: View {
             .padding(.vertical, 10)
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 12))
-        .frame(width: 280, height: 48)
+        .frame(width: 320, height: 48)
     }
 
     // MARK: - Armed (waiting for Start)
@@ -49,6 +50,20 @@ struct RecordingHUDView: View {
             .background(Color.green, in: Capsule())
         }
         .buttonStyle(.plain)
+
+        // Redraw — area sessions only: the grips adjust the area, this replaces it.
+        if state.recordingRect != nil {
+            Button {
+                onRedraw()
+            } label: {
+                Image(systemName: "rectangle.dashed")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .help("Draw a new area")
+        }
 
         cancelButton
     }

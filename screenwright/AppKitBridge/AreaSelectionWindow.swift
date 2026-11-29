@@ -75,6 +75,24 @@ enum AreaHandle: CaseIterable {
         }
     }
 
+    /// The grip under `p`, if any. Shared by the selection overlay and the armed
+    /// recording overlay so both stages grab the same way.
+    static func hit(at p: CGPoint, in r: CGRect, tolerance: CGFloat) -> AreaHandle? {
+        // Corners before edges, so the shared pixels resize two sides at once.
+        for h in allCases where h.isCorner {
+            let c = h.point(in: r)
+            if hypot(p.x - c.x, p.y - c.y) < tolerance { return h }
+        }
+        for h in allCases where !h.isCorner {
+            let c = h.point(in: r)
+            let onEdge = (h == .top || h == .bottom)
+                ? abs(p.y - c.y) < tolerance && p.x > r.minX + tolerance && p.x < r.maxX - tolerance
+                : abs(p.x - c.x) < tolerance && p.y > r.minY + tolerance && p.y < r.maxY - tolerance
+            if onEdge { return h }
+        }
+        return nil
+    }
+
     /// Apply a drag translation to `start`, keeping the opposite edge(s) fixed.
     func resize(_ start: CGRect, dx: CGFloat, dy: CGFloat, minSize: CGFloat) -> CGRect {
         var r = start
@@ -139,6 +157,31 @@ final class AreaSelectionWindow: NSPanel {
         return rect
     }
 
+    /// A screen's frame in the overlays' global top-left coordinate system.
+    private static func globalFrame(of screen: NSScreen) -> CGRect {
+        let globalTop = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }.maxY
+        return CGRect(x: screen.frame.minX, y: globalTop - screen.frame.maxY,
+                      width: screen.frame.width, height: screen.frame.height)
+    }
+
+    /// The remembered selection, if it still fits one of the current screens. Video
+    /// arms straight from this — its armed stage has grips of its own, so a second
+    /// confirm step here would be redundant.
+    static func lastSelection() -> AreaSelection? {
+        let screens = NSScreen.screens.map { (frame: globalFrame(of: $0), displayID: $0.displayID) }
+        guard let rect = loadLastRect(fitting: screens.map(\.frame)),
+              let screen = screens.first(where: { $0.frame.contains(rect) }) else { return nil }
+        return AreaSelection(rect: rect.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY),
+                             displayID: screen.displayID)
+    }
+
+    /// Remember a selection that was adjusted outside this overlay (the armed recording stage).
+    static func remember(_ selection: AreaSelection) {
+        guard let screen = NSScreen.screens.first(where: { $0.displayID == selection.displayID }) else { return }
+        let frame = globalFrame(of: screen)
+        saveLastRect(selection.rect.offsetBy(dx: frame.minX, dy: frame.minY))
+    }
+
     /// Tear down any selection overlays from a previous session so scrims never stack.
     static func dismissActive() {
         for w in activeWindows { w.orderOut(nil) }
@@ -148,6 +191,7 @@ final class AreaSelectionWindow: NSPanel {
     /// Show area selection overlays on ALL screens with shared state.
     @discardableResult
     static func show(
+        restoreLast: Bool = true,
         onConfirm: @escaping (AreaSelection) -> Void,
         onCancel: @escaping () -> Void
     ) -> [AreaSelectionWindow] {
@@ -172,7 +216,7 @@ final class AreaSelectionWindow: NSPanel {
             CGRect(x: $0.frame.minX, y: globalTop - $0.frame.maxY,
                    width: $0.frame.width, height: $0.frame.height)
         }
-        if let last = loadLastRect(fitting: globalScreenRects) {
+        if restoreLast, let last = loadLastRect(fitting: globalScreenRects) {
             sharedState.setGlobalRect(last)
             sharedState.isPending = true
         }
@@ -390,18 +434,7 @@ struct AreaSelectionScreenView: View {
     /// What a drag starting at this global point should do.
     private func hitTest(_ p: CGPoint) -> DragMode {
         guard sharedState.isPending, let r = sharedState.globalRect else { return .new }
-        // Corners before edges, so the shared pixels resize two sides at once.
-        for h in AreaHandle.allCases where h.isCorner {
-            let c = h.point(in: r)
-            if hypot(p.x - c.x, p.y - c.y) < handleHit { return .resize(h) }
-        }
-        for h in AreaHandle.allCases where !h.isCorner {
-            let c = h.point(in: r)
-            let onEdge = (h == .top || h == .bottom)
-                ? abs(p.y - c.y) < handleHit && p.x > r.minX + handleHit && p.x < r.maxX - handleHit
-                : abs(p.x - c.x) < handleHit && p.y > r.minY + handleHit && p.y < r.maxY - handleHit
-            if onEdge { return .resize(h) }
-        }
+        if let h = AreaHandle.hit(at: p, in: r, tolerance: handleHit) { return .resize(h) }
         return r.contains(p) ? .move : .new
     }
 

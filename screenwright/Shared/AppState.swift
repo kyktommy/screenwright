@@ -59,6 +59,7 @@ struct RecordingState {
     var elapsedSeconds: Double = 0
     var outputURL: URL? = nil
     var recordingRect: CGRect? = nil  // nil = fullscreen, else the selected area in screen coords
+    var recordingDisplayID: CGDirectDisplayID? = nil  // the display `recordingRect` lives on
 
     var isRecording: Bool { phase == .recording }
     var isPaused: Bool { phase == .paused }

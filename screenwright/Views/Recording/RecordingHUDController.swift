@@ -7,10 +7,13 @@ final class RecordingHUDController {
     private var timerTask: Task<Void, Never>?
     private var overlayWindow: RecordingOverlayWindow?
 
-    func show(appState: AppState, onStart: @escaping () -> Void, onStop: @escaping () -> Void, onPause: @escaping () -> Void) {
-        overlayWindow = RecordingOverlayWindow.show(rect: appState.recordingState?.recordingRect)
-        let screen = NSScreen.main ?? NSScreen.screens[0]
-        let panelWidth: CGFloat = 280
+    func show(appState: AppState, onStart: @escaping () -> Void, onRedraw: @escaping () -> Void, onStop: @escaping () -> Void, onPause: @escaping () -> Void) {
+        // An area arms on the display it was drawn on — which, for a remembered
+        // area, isn't necessarily the one holding the key window.
+        let screen = NSScreen.screens.first { $0.displayID == appState.recordingState?.recordingDisplayID }
+            ?? NSScreen.main ?? NSScreen.screens[0]
+        overlayWindow = RecordingOverlayWindow.show(appState: appState, screen: screen)
+        let panelWidth: CGFloat = 320
         let panelHeight: CGFloat = 48
         let x = screen.frame.midX - panelWidth / 2
         let y = screen.frame.maxY - 64 - panelHeight
@@ -30,7 +33,7 @@ final class RecordingHUDController {
         panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let hostingView = NSHostingView(rootView: RecordingHUDBinding(appState: appState, onStart: onStart, onStop: onStop, onPause: onPause))
+        let hostingView = NSHostingView(rootView: RecordingHUDBinding(appState: appState, onStart: onStart, onRedraw: onRedraw, onStop: onStop, onPause: onPause))
         panel.contentView = hostingView
 
         panel.orderFront(nil)
@@ -66,6 +69,7 @@ final class RecordingHUDController {
 private struct RecordingHUDBinding: View {
     @State var appState: AppState
     let onStart: () -> Void
+    let onRedraw: () -> Void
     let onStop: () -> Void
     let onPause: () -> Void
 
@@ -77,6 +81,7 @@ private struct RecordingHUDBinding: View {
                     set: { appState.recordingState = $0 }
                 ),
                 onStart: onStart,
+                onRedraw: onRedraw,
                 onPause: onPause,
                 onStop: onStop
             )

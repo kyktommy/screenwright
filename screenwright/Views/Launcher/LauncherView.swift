@@ -255,16 +255,22 @@ struct LauncherView: View {
     /// control in their "ready" state; capture begins after the user presses Start
     /// and the 3-2-1 countdown runs.
     private func startVideoRecording(source: VideoSource) {
-        let rect: CGRect? = { if case .area(let selection) = source { return selection.rect } else { return nil } }()
+        let area: AreaSelection? = { if case .area(let selection) = source { return selection } else { return nil } }()
 
         RecordingCoordinator.shared.arm(
-            rect: rect,
+            rect: area?.rect,
+            displayID: area?.displayID,
+            onRedraw: area == nil ? nil : { openAreaSelectionForVideo(redraw: true) },
             begin: {
                 let service = RecordingCoordinator.shared.recordingService
                 switch source {
                 case .fullscreen:          try await service.startFullscreenRecording()
                 case .window(let window):  try await service.startWindowRecording(window)
-                case .area(let selection): try await service.startAreaRecording(rect: selection.rect, displayID: selection.displayID)
+                case .area(let selection):
+                    // The rect can be adjusted while armed — record (and remember) what's on screen now.
+                    let rect = appState.recordingState?.recordingRect ?? selection.rect
+                    AreaSelectionWindow.remember(AreaSelection(rect: rect, displayID: selection.displayID))
+                    try await service.startAreaRecording(rect: rect, displayID: selection.displayID)
                 }
             },
             onFinished: { url in
@@ -283,8 +289,15 @@ struct LauncherView: View {
         )
     }
 
-    private func openAreaSelectionForVideo() {
+    /// A remembered area arms immediately — the armed stage's grips adjust it, so the
+    /// selection overlay only appears to draw a fresh one (first use, or HUD Redraw).
+    private func openAreaSelectionForVideo(redraw: Bool = false) {
+        if !redraw, let last = AreaSelectionWindow.lastSelection() {
+            startVideoRecording(source: .area(last))
+            return
+        }
         AreaSelectionWindow.show(
+            restoreLast: false,
             onConfirm: { selection in
                 // Small delay so the overlay window is fully gone before recording starts
                 Task {
