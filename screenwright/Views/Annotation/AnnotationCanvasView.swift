@@ -90,7 +90,6 @@ struct AnnotationCanvasView: View {
                             viewModel.drawAnnotations(in: context, imageFrame: imageFrame)
                         }
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .offset(x: scrollOffset.x, y: scrollOffset.y)
                         .focusable()
                         .contentShape(Rectangle())
                         .gesture(
@@ -122,6 +121,10 @@ struct AnnotationCanvasView: View {
                             guard !viewModel.isEditingText else { return .ignored }
                             viewModel.deleteSelected(); return .handled
                         }
+                        // Offset last: gestures/hover attached *after* an offset report
+                        // `.local` points in the un-offset layout frame (content space),
+                        // which skews drawing by the scroll offset when zoomed in.
+                        .offset(x: scrollOffset.x, y: scrollOffset.y)
 
                         if viewModel.isEditingText {
                             TextInputOverlay(
