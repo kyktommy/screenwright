@@ -12,6 +12,7 @@
 
 /* Begin PBXFileReference section */
 		DBB6B93C2F74E5C50071FF34 /* screenwright.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = screenwright.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DBC0FFEE2F74E5C50071FF34 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -37,6 +38,7 @@
 		DBB6B9332F74E5C50071FF34 = {
 			isa = PBXGroup;
 			children = (
+				DBC0FFEE2F74E5C50071FF34 /* Signing.xcconfig */,
 				DBB6B93E2F74E5C50071FF34 /* screenwright */,
 				DBB6B93D2F74E5C50071FF34 /* Products */,
 			);
@@ -254,6 +256,7 @@
 		};
 		DBB6B9482F74E5C60071FF34 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = DBC0FFEE2F74E5C50071FF34 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -261,7 +264,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = REDACTED_TEAM_ID;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
@@ -293,6 +295,7 @@
 		};
 		DBB6B9492F74E5C60071FF34 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = DBC0FFEE2F74E5C50071FF34 /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -300,7 +303,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = REDACTED_TEAM_ID;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;

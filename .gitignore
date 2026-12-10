@@ -13,3 +13,13 @@ build/
 
 # graphify
 graphify-out/
+
+# Local signing (Apple team ID) — never commit
+Local.xcconfig
+
+# Secrets / signing material
+.env*
+*.p12
+*.p8
+*.cer
+*.mobileprovision

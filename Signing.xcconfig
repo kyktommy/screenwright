@@ -1,0 +1,7 @@
+// Signing settings that must not be committed (Apple team ID) live in
+// Local.xcconfig, which is gitignored. Create it next to this file:
+//
+//   DEVELOPMENT_TEAM = <your team id>
+//
+// The include is optional, so a fresh clone still builds (pick a team in Xcode).
+#include? "Local.xcconfig"

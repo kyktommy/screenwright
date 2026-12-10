@@ -78,6 +78,20 @@ These are the non-obvious rules that, if broken, cause real bugs — most are sc
 - **Only the `rectangle.*` capture glyphs have a genuine `.badge.record` SF Symbol.** The Video row reuses the Screenshot icon set: Area/Full use the real badged variants, the rest go through `RecordBadge`, which knocks the base glyph out under a `circle.inset.filled` dot (15pt heavy) matched by eye to the genuine badge. Don't "simplify" it to `record.circle` — its ring is visibly thinner than the real badge.
 - **Only one instance runs.** `applicationWillFinishLaunching` terminates a second launch (`open -n`, a duplicated bundle) after activating the existing instance. Dev scar: Run in Xcode while a copy is already open builds fine and exits immediately — quit the running copy first.
 
+## Public Repo Safety
+
+This repo is public (or may become so) — every commit is permanent and world-readable. Check before every commit:
+
+- **No secrets, ever — code, docs, tests, or commit messages.** Cloudinary credentials are entered at runtime and live in the Keychain; signing/notarization material (`.p12`, `.p8`, key IDs, issuer IDs) comes from GitHub Actions secrets or env vars (`release.yml`, `scripts/release.sh`). Never hardcode one, never paste a real value as an "example" — use `<placeholder>`.
+- **Never commit:** `.env*`, `*.p12`, `*.p8`, `*.mobileprovision`, `*.cer`, `Local.xcconfig`, `xcuserdata/`, `build/`, `graphify-out/`. If a new kind of local/secret file appears, add it to `.gitignore` in the same change.
+- **No personal data:** no absolute `/Users/<name>/…` paths (use repo-relative paths or `$HOME`), no private emails, no internal hostnames or URLs.
+- **No real captures as fixtures.** Screenshots/recordings of a real desktop leak whatever was on screen. Anything under `references/` or in docs must be synthetic or cropped to the app's own UI.
+- **Commit with the personal email in this repo's `git config user.email`**, never a work address. Don't override it with `--author` or `-c user.email`.
+- **The Apple team ID stays local.** `DEVELOPMENT_TEAM` lives in the gitignored `Local.xcconfig`, pulled in by the tracked `Signing.xcconfig` via `#include?`. Never write it back into `project.pbxproj` — if Xcode's Signing tab re-adds a `DEVELOPMENT_TEAM` line there, delete it before committing.
+- **Third-party content keeps its license** (e.g. `.agents/skills/swiftui-expert-skill/LICENSE`); don't vendor code without one.
+- **A leaked secret is leaked for good.** Deleting it in a later commit doesn't help — rotate the credential first, then tell the user so history can be rewritten.
+- **Before staging, scan the diff:** `git diff --cached | grep -nIiE 'secret|token|password|api[_-]?key|PRIVATE KEY|/Users/|DEVELOPMENT_TEAM'` — every hit must be a variable name or placeholder, never a value.
+
 ## UX Direction
 
 The throughline: **capture is frequent and low-deliberation; markup is deliberate; the tool itself is invisible.** Optimize accordingly.
