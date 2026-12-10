@@ -467,7 +467,7 @@ struct AnnotationToolbarView<ExportContent: View>: View {
     var showCrop: Bool = false
     var hideBlur: Bool = false
     var floating: Bool = false  // true: hug content (floating pill); false: full-width docked bar
-    var highlightSelectedTool: Bool = true  // false: don't mark a tool active (e.g. while drawing is paused)
+    var showPointer: Bool = false  // draw-on-screen only: click-through tool for using the desktop
     var isCropActive: Binding<Bool>? = nil
     var showRipples: Bool = false          // video editor only: recorded clicks exist
     var ripplesActive: Binding<Bool>? = nil
@@ -494,6 +494,10 @@ struct AnnotationToolbarView<ExportContent: View>: View {
     private var controlGroup: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
+                if showPointer {
+                    toolButton(.pointer, icon: "hand.point.up.left")
+                        .help("Pointer — click through to apps underneath")
+                }
                 toolButton(.select,    icon: "cursorarrow")
                 sectionDivider
                 toolButton(.arrow,     icon: "arrow.up.right")
@@ -603,7 +607,7 @@ struct AnnotationToolbarView<ExportContent: View>: View {
 
     @ViewBuilder
     private func toolButton(_ tool: AnnotationTool, icon: String) -> some View {
-        let isActive = highlightSelectedTool && selectedTool == tool
+        let isActive = selectedTool == tool
         Button {
             onToolChange()
             withAnimation(.smooth(duration: 0.2)) { selectedTool = tool }

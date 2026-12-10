@@ -11,6 +11,7 @@ enum ResizeHandle: Equatable {
 }
 
 enum AnnotationTool: Equatable {
+    case pointer  // draw-on-screen only: overlay is click-through, the desktop owns the cursor
     case select
     case arrow
     case line
@@ -23,7 +24,7 @@ enum AnnotationTool: Equatable {
 
     var annotationType: AnnotationType? {
         switch self {
-        case .select, .text, .crop: return nil
+        case .pointer, .select, .text, .crop: return nil
         case .arrow: return .arrow
         case .line: return .line
         case .brush: return .brush

@@ -9,7 +9,8 @@ final class VideoEditorViewModel {
     var currentTime: Double = 0
     var duration: Double = 0
     var isPlaying: Bool = false
-    var thumbnails: [CGImage] = []
+    /// One slot per filmstrip frame, evenly spaced over the duration; nil until generated
+    var thumbnails: [CGImage?] = []
     var showExportDialog = false
     var volume: Float = 1.0
     var videoSize: CGSize = .zero
@@ -76,24 +77,37 @@ final class VideoEditorViewModel {
     }
 
     private func loadThumbnails(asset: AVURLAsset, duration: Double) async {
+        // Size the filmstrip for the screen it's shown on: pixel height = strip height × backing
+        // scale (sharp, never upscaled), and one frame per tile across the widest display, so no
+        // window size needs a regeneration.
+        let (scale, screenWidth) = await MainActor.run {
+            (NSScreen.screens.map(\.backingScaleFactor).max() ?? 2,
+             NSScreen.screens.map(\.frame.width).max() ?? 1920)
+        }
+        let aspect = videoSize.height > 0 ? videoSize.width / videoSize.height : 16.0 / 9.0
+        let tileWidth = max(TimelineView.stripHeight * aspect, 1)
+        let count = min(max(Int((screenWidth / tileWidth).rounded(.up)), 2), 80)
+
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 120, height: 68)
-        generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
-        generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
+        let pixelHeight = TimelineView.stripHeight * scale
+        generator.maximumSize = CGSize(width: (pixelHeight * aspect).rounded(.up), height: pixelHeight)
+        // Speed: let the decoder snap to the nearest keyframe within half a tile's time span —
+        // loose enough to skip most decoding, tight enough that a tile never shows its neighbour's frame.
+        let spacing = duration / Double(count - 1)
+        let tolerance = CMTime(seconds: spacing / 2, preferredTimescale: 600)
+        generator.requestedTimeToleranceBefore = tolerance
+        generator.requestedTimeToleranceAfter = tolerance
 
-        let count = 16
-        var images: [CGImage] = []
+        // Publish each frame as it lands so the strip fills in instead of popping in at the end.
+        thumbnails = Array(repeating: nil, count: count)
         for i in 0..<count {
             guard !Task.isCancelled else { generator.cancelAllCGImageGeneration(); return }
-            let t = duration * Double(i) / Double(count - 1)
-            let time = CMTime(seconds: t, preferredTimescale: 600)
+            let time = CMTime(seconds: spacing * Double(i), preferredTimescale: 600)
             if let result = try? await generator.image(at: time) {
-                images.append(result.image)
+                thumbnails[i] = result.image
             }
         }
-        guard !Task.isCancelled else { return }
-        thumbnails = images
     }
 
     func togglePlayPause() {

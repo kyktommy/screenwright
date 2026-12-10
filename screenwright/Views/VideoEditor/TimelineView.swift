@@ -8,11 +8,13 @@ struct TimelineView: View {
     /// True while the playhead is being dragged — the ruler above shows the tooltip
     @Binding var isScrubbing: Bool
     let duration: Double
-    let thumbnails: [CGImage]
+    let thumbnails: [CGImage?]
     let onSeek: (Double) -> Void
 
     @State private var dragMode: TimelineDragMode = .none
     @State private var dragInitialValue: Double = 0
+
+    static let stripHeight: CGFloat = 56
 
     private enum TimelineDragMode {
         case none, playhead, trimLeft, trimRight
@@ -27,15 +29,18 @@ struct TimelineView: View {
                 let dur = max(duration, 0.001)
 
                 // 1. Thumbnail strip
-                if !thumbnails.isEmpty {
-                    let tw = w / CGFloat(thumbnails.count)
-                    for (i, thumb) in thumbnails.enumerated() {
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(.controlBackgroundColor)))
+                if let first = thumbnails.lazy.compactMap({ $0 }).first, first.height > 0, first.width > 0 {
+                    // Filmstrip: tiles keep the video's aspect ratio (never stretched to fit);
+                    // each tile shows the frame nearest its own time, the last one clips at the edge.
+                    let tw = h * CGFloat(first.width) / CGFloat(first.height)
+                    let last = thumbnails.count - 1
+                    for i in 0..<Int((w / tw).rounded(.up)) {
                         let x = CGFloat(i) * tw
-                        let thumbRect = CGRect(x: x, y: 0, width: tw, height: h)
-                        context.draw(Image(decorative: thumb, scale: 1.0), in: thumbRect)
+                        let frac = min((x + tw / 2) / w, 1)
+                        guard let thumb = thumbnails[Int((frac * CGFloat(last)).rounded())] else { continue }
+                        context.draw(Image(decorative: thumb, scale: 1.0), in: CGRect(x: x, y: 0, width: tw, height: h))
                     }
-                } else {
-                    context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(.controlBackgroundColor)))
                 }
 
                 // 2. Rounded clip mask (draw filled rounded rect border later)
@@ -125,7 +130,7 @@ struct TimelineView: View {
                     }
             )
         }
-        .frame(height: 56)
+        .frame(height: Self.stripHeight)
     }
 }
 

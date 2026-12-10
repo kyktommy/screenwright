@@ -1,26 +1,14 @@
 import AppKit
 import SwiftUI
-import Observation
-
-/// Shared state for a full-screen drawing session.
-@Observable
-final class ScreenDrawState {
-    /// false = draw mode (dimmed backdrop, canvas captures the pointer, no toolbox)
-    /// true  = normal mode (click-through to the desktop, toolbox shown on top)
-    var isControlMode = false
-}
 
 // MARK: - Controller
 
-/// Drives the full-screen draw overlay.
+/// Drives the full-screen draw overlay. One stage: the toolbox is always shown,
+/// and the selected tool decides who owns the clicks.
 ///
-/// Flow:
-/// - Enter → **draw mode**: canvas captures the pointer, a "Drawing Mode" label
-///   shows on top, the toolbox is hidden (it can't be clicked while drawing).
-/// - Press **Esc** → **normal mode**: canvas becomes click-through so the desktop
-///   is usable, and the toolbox appears on top (now clickable).
-/// - Press **Esc** again → exit everything. (The toolbox ✕ also exits, and its
-///   pencil button returns to draw mode.)
+/// - **Pointer** tool → canvas is click-through; the desktop/apps own the cursor.
+/// - **Any other tool** (select, draw, text) → canvas captures the pointer.
+/// - **Esc** → switch to Pointer. **Double-Esc** (or the toolbox ✕) → exit.
 @MainActor
 final class ScreenDrawController {
     static let shared = ScreenDrawController()
@@ -30,7 +18,6 @@ final class ScreenDrawController {
     private var viewModel: AnnotationViewModel?
     private var keyMonitor: Any?
     private var lastEscTime: TimeInterval = 0
-    private let state = ScreenDrawState()
 
     private var isActive: Bool { canvasWindow != nil }
 
@@ -43,7 +30,6 @@ final class ScreenDrawController {
 
     func begin(on screen: NSScreen) {
         guard !isActive else { return }
-        state.isControlMode = false
 
         let project = ScreenshotProject(image: Self.transparentImage(size: screen.frame.size))
         let vm = AnnotationViewModel(project: project)
@@ -62,36 +48,34 @@ final class ScreenDrawController {
             vm.project.image = normalized
         }
 
-        // Menu-bar / notch height — keep UI clear of the top notch.
-        let topInset = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
-
-        // Canvas overlay — key window in draw mode so it captures the pointer
-        // and Esc; becomes click-through in normal mode.
+        // Canvas overlay — key window while a capturing tool is active (pointer,
+        // Esc, text typing); click-through while the Pointer tool is active.
         let canvas = ScreenDrawCanvasWindow(screen: screen)
-        let canvasView = ScreenDrawCanvasView(viewModel: vm, state: state, topInset: topInset)
+        let canvasView = ScreenDrawCanvasView(viewModel: vm)
         canvas.contentView = FirstMouseHostingView(rootView: canvasView)
         canvas.makeKeyAndOrderFront(nil)
         canvasWindow = canvas
 
-        // Floating toolbar — created hidden; shown only in normal mode, where it
-        // is the key window so its buttons/popovers are reliably clickable.
-        // Sized to fit its content (a content-hugging pill) and centered just
-        // below the menu bar / notch via visibleFrame.
+        // Floating toolbar — always shown, one level above the canvas so it stays
+        // clickable in every tool. Sized to fit its content (a content-hugging
+        // pill) and centered just below the menu bar / notch via visibleFrame.
         let bar = ScreenDrawToolbarPanel(
             contentRect: CGRect(x: 0, y: 0, width: 100, height: 72),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
-        bar.level = .screenSaver + 1
         bar.backgroundColor = .clear
         bar.isOpaque = false
         bar.hasShadow = true
         bar.isFloatingPanel = true
+        // After isFloatingPanel — that setter resets the level to .floating, which
+        // put the bar *under* the canvas, so the canvas swallowed its clicks.
+        bar.level = .screenSaver + 1
         bar.isMovableByWindowBackground = true
         bar.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let toolbar = ScreenDrawToolbarView(
             viewModel: vm,
-            onReturnToDraw: { [weak self] in self?.setControlMode(false) },
+            onToolChanged: { [weak self] tool in self?.applyTool(tool) },
             onExit: { [weak self] in self?.stop() }
         )
         let host = FirstMouseHostingView(rootView: toolbar)
@@ -105,7 +89,8 @@ final class ScreenDrawController {
                    width: barWidth, height: barHeight),
             display: false
         )
-        toolbarWindow = bar   // intentionally not ordered front yet (hidden in draw mode)
+        bar.orderFront(nil)   // shown, but the canvas stays key for drawing + Esc
+        toolbarWindow = bar
 
         installKeyMonitor()
         NSApp.activate(ignoringOtherApps: true)
@@ -118,7 +103,6 @@ final class ScreenDrawController {
         canvasWindow = nil
         toolbarWindow = nil
         viewModel = nil
-        state.isControlMode = false
     }
 
     private static func screenUnderCursor() -> NSScreen {
@@ -126,26 +110,24 @@ final class ScreenDrawController {
         return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
     }
 
-    /// Switch between draw mode (false) and normal/control mode (true).
-    private func setControlMode(_ on: Bool) {
+    /// Pointer → click-through so the desktop owns the cursor; any other tool →
+    /// the canvas captures the pointer and takes key (Esc, Delete, ⌘Z, text).
+    private func applyTool(_ tool: AnnotationTool) {
         guard let canvas = canvasWindow else { return }
-        viewModel?.commitText()
-        // Dismiss any active selection/hover so it doesn't linger across the switch.
-        viewModel?.selectedAnnotationID = nil
-        viewModel?.hoveredAnnotationID = nil
-        viewModel?.hoveredResizeHandle = nil
-        state.isControlMode = on
-        canvas.ignoresMouseEvents = on
-        if on {
-            // Normal mode: desktop is usable, toolbox visible & interactive.
-            // The canvas stops hover-tracking here, so restore the arrow cursor
-            // explicitly (the desktop takes over again once the mouse moves).
+        let passthrough = tool == .pointer
+        canvas.ignoresMouseEvents = passthrough
+        if passthrough {
+            viewModel?.commitText()
+            // Dismiss selection/hover so they don't linger over the live desktop.
+            viewModel?.selectedAnnotationID = nil
+            viewModel?.hoveredAnnotationID = nil
+            viewModel?.hoveredResizeHandle = nil
+            // The canvas stops hover-tracking, so restore the arrow explicitly.
             NSCursor.arrow.set()
-            toolbarWindow?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
         } else {
-            // Draw mode: hide toolbox, canvas regains key for drawing + Esc.
-            toolbarWindow?.orderOut(nil)
+            // Re-activate in case another app took focus while in Pointer, then
+            // key the canvas itself (activate alone re-keys our last key window).
+            NSApp.activate(ignoringOtherApps: true)
             canvas.makeKeyAndOrderFront(nil)
         }
     }
@@ -163,7 +145,7 @@ final class ScreenDrawController {
                     self.stop()                                     // fast double-Esc → exit
                 } else {
                     self.lastEscTime = now
-                    self.setControlMode(!self.state.isControlMode)  // single Esc → toggle draw ↔ normal
+                    vm?.selectedTool = .pointer                     // single Esc → hand the cursor back
                 }
                 return nil
             case 51, 117: // delete / forward-delete
@@ -216,8 +198,8 @@ final class ScreenDrawToolbarPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// Borderless full-screen panel hosting the drawing canvas. Key window in draw
-/// mode (captures pointer, Esc, text typing); click-through in normal mode.
+/// Borderless full-screen panel hosting the drawing canvas. Key window while a
+/// capturing tool is active (pointer, Esc, text typing); click-through in Pointer.
 final class ScreenDrawCanvasWindow: NSPanel {
     override var canBecomeKey: Bool { true }
 
@@ -241,17 +223,18 @@ final class ScreenDrawCanvasWindow: NSPanel {
 
 struct ScreenDrawCanvasView: View {
     @Bindable var viewModel: AnnotationViewModel
-    var state: ScreenDrawState
-    var topInset: CGFloat = 0
+
+    /// Pointer tool: the overlay is click-through and the desktop owns the cursor.
+    private var isPassthrough: Bool { viewModel.selectedTool == .pointer }
 
     var body: some View {
         GeometryReader { geo in
             let imageFrame = CGRect(origin: .zero, size: geo.size)
             ZStack(alignment: .topLeading) {
-                // Backdrop: dim in draw mode, clear (and passive) in normal mode.
+                // Backdrop: dim while the canvas owns clicks, clear in Pointer.
                 Color.black
-                    .opacity(state.isControlMode ? 0.0 : 0.1)
-                    .animation(.easeInOut(duration: 0.2), value: state.isControlMode)
+                    .opacity(isPassthrough ? 0.0 : 0.1)
+                    .animation(.easeInOut(duration: 0.2), value: isPassthrough)
                     .allowsHitTesting(false)
 
                 Canvas { context, size in
@@ -270,9 +253,9 @@ struct ScreenDrawCanvasView: View {
                         }
                 )
                 .onContinuousHover { phase in
-                    // In interact mode the desktop owns the cursor — never apply
-                    // a drawing cursor.
-                    guard !state.isControlMode else { return }
+                    // In Pointer the desktop owns the cursor — never apply a
+                    // drawing cursor.
+                    guard !isPassthrough else { return }
                     switch phase {
                     case .active(let location):
                         cursorForHover(location: location, imageFrame: imageFrame).set()
@@ -283,7 +266,7 @@ struct ScreenDrawCanvasView: View {
                     @unknown default: break
                     }
                 }
-                .allowsHitTesting(!state.isControlMode)
+                .allowsHitTesting(!isPassthrough)
 
                 if viewModel.isEditingText {
                     TextInputOverlay(
@@ -300,39 +283,13 @@ struct ScreenDrawCanvasView: View {
                     .id(viewModel.textEditSessionID)
                 }
 
-                // "Drawing Mode" label — shown on top in draw mode (no toolbox).
-                // Surfaces the active tool + color since the toolbox is hidden.
-                if !state.isControlMode {
-                    VStack(spacing: 6) {
-                        HStack(spacing: 10) {
-                            Text("Drawing Mode").font(.system(size: 14, weight: .semibold))
-                            Divider().frame(height: 16)
-                            Circle().fill(viewModel.selectedColor)
-                                .frame(width: 13, height: 13)
-                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 1))
-                            Image(systemName: toolLabel.icon).font(.system(size: 12, weight: .medium))
-                            Text(toolLabel.name).font(.system(size: 12, weight: .medium))
-                        }
-                        Text("Esc: tools  ·  double-Esc: exit")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, topInset + 12)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-                }
-
-                // Screen-edge border: accent in draw mode, green in normal mode.
+                // Screen-edge border: accent while the canvas owns clicks, green in Pointer.
                 Rectangle()
                     .strokeBorder(
-                        state.isControlMode ? Color.green : Color.accentColor,
+                        isPassthrough ? Color.green : Color.accentColor,
                         lineWidth: 4
                     )
-                    .animation(.easeInOut(duration: 0.2), value: state.isControlMode)
+                    .animation(.easeInOut(duration: 0.2), value: isPassthrough)
                     .allowsHitTesting(false)
             }
             .ignoresSafeArea()
@@ -347,28 +304,13 @@ struct ScreenDrawCanvasView: View {
         default: return .crosshair
         }
     }
-
-    /// Icon + name for the active tool, shown in the draw-mode label.
-    private var toolLabel: (icon: String, name: String) {
-        switch viewModel.selectedTool {
-        case .select:    ("cursorarrow", "Select")
-        case .arrow:     ("arrow.up.right", "Arrow")
-        case .line:      ("line.diagonal", "Line")
-        case .brush:     ("scribble.variable", "Brush")
-        case .rectangle: ("rectangle", "Rectangle")
-        case .ellipse:   ("circle", "Ellipse")
-        case .blur:      ("checkerboard.rectangle", "Mosaic")
-        case .text:      ("textformat", "Text")
-        case .crop:      ("crop", "Crop")
-        }
-    }
 }
 
 // MARK: - Floating toolbar
 
 struct ScreenDrawToolbarView: View {
     @Bindable var viewModel: AnnotationViewModel
-    let onReturnToDraw: () -> Void
+    let onToolChanged: (AnnotationTool) -> Void
     let onExit: () -> Void
 
     var body: some View {
@@ -381,34 +323,23 @@ struct ScreenDrawToolbarView: View {
             onUndo: viewModel.undo,
             onRedo: viewModel.redo,
             onClear: { viewModel.clearAll() },
-            // Picking a tool (not color/exit) jumps straight back to draw mode.
-            onToolChange: { viewModel.commitText(); onReturnToDraw() },
+            onToolChange: { viewModel.commitText() },
             floating: true,
-            // Toolbar only appears while drawing is paused — don't mark a tool armed.
-            highlightSelectedTool: false
+            showPointer: true
         ) {
-            HStack(spacing: 8) {
-                Button(action: onReturnToDraw) {
-                    Image(systemName: "pencil.tip.crop.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Color.accentColor, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Switch to Draw mode")
-
-                Button(action: onExit) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Color.red, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Exit drawing")
+            Button(action: onExit) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(Color.red, in: Circle())
             }
+            .buttonStyle(.plain)
+            .help("Exit drawing")
         }
+        // Every tool switch (toolbar click or Esc) routes through here, after the
+        // new tool is set — `onToolChange` fires before the assignment.
+        .onChange(of: viewModel.selectedTool) { _, tool in onToolChanged(tool) }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
